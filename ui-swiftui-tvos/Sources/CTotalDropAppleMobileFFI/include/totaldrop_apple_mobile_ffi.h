@@ -104,6 +104,48 @@ char *totaldrop_mobile_format_progress_json(
 );
 
 /**
+ * Validates and normalizes a rendezvous or relay server URL (`wss://` or
+ * loopback `ws://`).
+ * Caller must free the returned pointer with `totaldrop_mobile_string_free`.
+ */
+char *totaldrop_mobile_validate_server_url_json(const char *raw_url);
+
+/**
+ * Suggests English BIP-39 words for the active word slot of a partially typed
+ * transfer code.
+ * Caller must free the returned pointer with `totaldrop_mobile_string_free`.
+ */
+char *totaldrop_mobile_code_suggestions_json(
+    const char *partial_input,
+    uint32_t max_results
+);
+
+/**
+ * Formats a parameterized ICU message from `totaldrop-l10n` (`Domain::App`),
+ * enforcing `l10n/status.json` critical security string gates.
+ * `args_json` may be `NULL`, empty, or a JSON object mapping placeholder names
+ * to strings or unsigned integers.
+ * Caller must free the returned pointer with `totaldrop_mobile_string_free`.
+ */
+char *totaldrop_mobile_format_message_json(
+    const char *key,
+    const char *args_json,
+    const char *preferred_langs_json,
+    const char *numeric_locale
+);
+
+/**
+ * Inspects outbound inline text against `totaldrop_core::MAX_TEXT`, revealing
+ * hidden Bidi/control code points and formatting localized byte limits.
+ * Caller must free the returned pointer with `totaldrop_mobile_string_free`.
+ */
+char *totaldrop_mobile_inspect_send_text_json(
+    const char *raw_text,
+    const char *preferred_langs_json,
+    const char *numeric_locale
+);
+
+/**
  * Starts an asynchronous file/folder send session on the background Tokio
  * runtime. Returns a non-zero monotonic handle, or `0` on invalid input.
  */

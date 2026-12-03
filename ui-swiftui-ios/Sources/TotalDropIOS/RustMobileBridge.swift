@@ -212,6 +212,87 @@ public struct RustMobileFormattedProgress: Codable, Equatable, Sendable {
     }
 }
 
+/// Server URL validation result from `totaldrop_mobile_validate_server_url_json`.
+public struct RustMobileServerURLValidation: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let valid: Bool
+    public let normalized: String?
+    public let reason: String?
+}
+
+/// BIP-39 word autocomplete suggestions from `totaldrop_mobile_code_suggestions_json`.
+public struct RustMobileCodeSuggestions: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let completedPrefix: String
+    public let wordPrefix: String
+    public let suggestions: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case completedPrefix = "completed_prefix"
+        case wordPrefix = "word_prefix"
+        case suggestions
+    }
+}
+
+/// Typed ICU placeholder argument serialized to `totaldrop_mobile_format_message_json`.
+public enum RustMobileMessageArg: Equatable, Sendable, Encodable {
+    case text(String)
+    case count(UInt64)
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .text(let value):
+            try container.encode(value)
+        case .count(let value):
+            try container.encode(value)
+        }
+    }
+}
+
+/// Localized ICU message formatted by `totaldrop_mobile_format_message_json`.
+public struct RustMobileFormattedMessage: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let text: String
+    public let needsEnglishFallback: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case text
+        case needsEnglishFallback = "needs_english_fallback"
+    }
+}
+
+/// Outbound inline text inspection from `totaldrop_mobile_inspect_send_text_json`.
+public struct RustMobileSendTextInspection: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let byteLen: UInt64
+    public let maxBytes: UInt64
+    public let isEmpty: Bool
+    public let tooLong: Bool
+    public let hasHiddenControls: Bool
+    public let shortened: Bool
+    public let preview: String
+    public let formattedSize: String
+    public let formattedLimit: String
+    public let tooLongMessage: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case byteLen = "byte_len"
+        case maxBytes = "max_bytes"
+        case isEmpty = "is_empty"
+        case tooLong = "too_long"
+        case hasHiddenControls = "has_hidden_controls"
+        case shortened
+        case preview
+        case formattedSize = "formatted_size"
+        case formattedLimit = "formatted_limit"
+        case tooLongMessage = "too_long_message"
+    }
+}
+
 /// Network and privacy transfer configuration serialized to Rust.
 public struct RustMobileTransferConfig: Codable, Equatable, Sendable {
     public let server: String
@@ -221,9 +302,9 @@ public struct RustMobileTransferConfig: Codable, Equatable, Sendable {
     public let strongerCode: Bool
 
     public init(
-        server: String = "wss://rendezvous.totaldrop.app",
-        relay: String = "wss://relay.totaldrop.app",
-        stun: String = "stun.cloudflare.com:3478",
+        server: String = PersistedIOSSettings.defaultRendezvousServer,
+        relay: String = PersistedIOSSettings.defaultRelayServer,
+        stun: String = PersistedIOSSettings.defaultStunServer,
         privacyMode: Bool = false,
         strongerCode: Bool = false
     ) {
@@ -289,8 +370,11 @@ public enum RustMobileSessionEvent: Equatable, Sendable {
         bytes: UInt64,
         formattedBytes: String,
         isText: Bool,
+        headline: String,
+        summaryLine: String,
         savedTo: String?,
         placed: [String],
+        placedPaths: [String],
         receivedText: String?,
         sanitizedText: String?,
         textShortened: Bool,
@@ -335,6 +419,7 @@ private struct RawMobileSessionEventEnvelope: Decodable {
     let formattedBytes: String?
     let savedTo: String?
     let placed: [String]?
+    let placedPaths: [String]?
     let receivedText: String?
     let sanitizedText: String?
     let textShortened: Bool?
@@ -377,6 +462,7 @@ private struct RawMobileSessionEventEnvelope: Decodable {
         case formattedBytes = "formatted_bytes"
         case savedTo = "saved_to"
         case placed
+        case placedPaths = "placed_paths"
         case receivedText = "received_text"
         case sanitizedText = "sanitized_text"
         case textShortened = "text_shortened"
@@ -471,7 +557,10 @@ private struct RawMobileSessionEventEnvelope: Decodable {
             let vBytes: UInt64 = bytes ?? 0
             let vFormattedBytes: String = formattedBytes ?? ""
             let vIsText: Bool = isText ?? false
+            let vHeadline: String = headline ?? ""
+            let vSummaryLine: String = summaryLine ?? ""
             let vPlaced: [String] = placed ?? []
+            let vPlacedPaths: [String] = placedPaths ?? []
             let vTextShortened: Bool = textShortened ?? false
             let vTextHadHiddenControls: Bool = textHadHiddenControls ?? false
             return RustMobileSessionEvent.done(
@@ -480,8 +569,11 @@ private struct RawMobileSessionEventEnvelope: Decodable {
                 bytes: vBytes,
                 formattedBytes: vFormattedBytes,
                 isText: vIsText,
+                headline: vHeadline,
+                summaryLine: vSummaryLine,
                 savedTo: savedTo,
                 placed: vPlaced,
+                placedPaths: vPlacedPaths,
                 receivedText: receivedText,
                 sanitizedText: sanitizedText,
                 textShortened: vTextShortened,
@@ -492,7 +584,7 @@ private struct RawMobileSessionEventEnvelope: Decodable {
             let vHeadline: String = headline ?? ""
             return RustMobileSessionEvent.declined(isText: vIsText, headline: vHeadline)
         case "failed":
-            let vHeadline: String = headline ?? "Transfer failed"
+            let vHeadline: String = headline ?? ""
             let vTechnicalDetail: String = technicalDetail ?? ""
             return RustMobileSessionEvent.failed(
                 headline: vHeadline,
@@ -528,6 +620,19 @@ public protocol MobileBridgeProtocol: Sendable {
         preferredLanguages: [String],
         numericLocale: String?
     ) -> RustMobileFormattedProgress?
+    func validateServerURL(_ rawURL: String) -> RustMobileServerURLValidation?
+    func codeSuggestions(partialInput: String, maxResults: UInt32) -> RustMobileCodeSuggestions?
+    func formatMessage(
+        key: String,
+        args: [String: RustMobileMessageArg],
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> RustMobileFormattedMessage?
+    func inspectSendText(
+        _ rawText: String,
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> RustMobileSendTextInspection?
     func startSendFiles(
         paths: [String],
         config: RustMobileTransferConfig,
@@ -657,6 +762,63 @@ public struct LiveRustMobileBridge: MobileBridgeProtocol, Sendable {
                 takeRustString(
                     totaldrop_mobile_format_progress_json(doneBytes, totalBytes, langsPtr, numPtr)
                 )
+            }
+        }
+        return decodeJSON(raw)
+    }
+
+    public func validateServerURL(_ rawURL: String) -> RustMobileServerURLValidation? {
+        let raw = rawURL.withCString { ptr in
+            takeRustString(totaldrop_mobile_validate_server_url_json(ptr))
+        }
+        return decodeJSON(raw)
+    }
+
+    public func codeSuggestions(
+        partialInput: String,
+        maxResults: UInt32
+    ) -> RustMobileCodeSuggestions? {
+        let raw = partialInput.withCString { ptr in
+            takeRustString(totaldrop_mobile_code_suggestions_json(ptr, maxResults))
+        }
+        return decodeJSON(raw)
+    }
+
+    public func formatMessage(
+        key: String,
+        args: [String: RustMobileMessageArg],
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> RustMobileFormattedMessage? {
+        let argsJSON: String? = args.isEmpty ? nil : encodeJSONString(args)
+        let langsJSON = encodeJSONString(preferredLanguages) ?? "[\"en\"]"
+        let raw = key.withCString { keyPtr in
+            withOptionalCString(argsJSON) { argsPtr in
+                langsJSON.withCString { langsPtr in
+                    withOptionalCString(numericLocale) { numPtr in
+                        takeRustString(
+                            totaldrop_mobile_format_message_json(keyPtr, argsPtr, langsPtr, numPtr)
+                        )
+                    }
+                }
+            }
+        }
+        return decodeJSON(raw)
+    }
+
+    public func inspectSendText(
+        _ rawText: String,
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> RustMobileSendTextInspection? {
+        let langsJSON = encodeJSONString(preferredLanguages) ?? "[\"en\"]"
+        let raw = rawText.withCString { textPtr in
+            langsJSON.withCString { langsPtr in
+                withOptionalCString(numericLocale) { numPtr in
+                    takeRustString(
+                        totaldrop_mobile_inspect_send_text_json(textPtr, langsPtr, numPtr)
+                    )
+                }
             }
         }
         return decodeJSON(raw)

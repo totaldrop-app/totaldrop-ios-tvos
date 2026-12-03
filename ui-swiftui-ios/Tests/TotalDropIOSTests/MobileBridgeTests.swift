@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import CoreGraphics
 import Foundation
 import Testing
 @testable import TotalDropIOS
@@ -185,5 +186,244 @@ struct MobileBridgeTests {
         #expect(model.versionInfo?.appVersion == "0.3.0-beta.6")
         let badURL = URL(fileURLWithPath: "/tmp/invoice\u{202E}fdp.exe")
         #expect(model.displayFilename(for: badURL) == "invoice<U+202E>fdp.exe")
+    }
+
+    @Test("Validates rendezvous and relay server URLs strictly via Rust")
+    func serverURLValidation() throws {
+        let valid = try #require(bridge.validateServerURL("  wss://rendezvous.example/v0  "))
+        #expect(valid.ok)
+        #expect(valid.valid)
+        #expect(valid.normalized == "wss://rendezvous.example/v0")
+
+        let loopback = try #require(bridge.validateServerURL("ws://127.0.0.1:8787"))
+        #expect(loopback.ok)
+        #expect(loopback.valid)
+
+        let insecure = try #require(bridge.validateServerURL("http://rendezvous.example"))
+        #expect(insecure.ok)
+        #expect(!insecure.valid)
+
+        let bidi = try #require(bridge.validateServerURL("wss://rendezvous.example/\u{202E}bad"))
+        #expect(bidi.ok)
+        #expect(!bidi.valid)
+    }
+
+    @Test("Provides English BIP-39 word completions after numeric nameplate")
+    func bip39WordSuggestions() throws {
+        let second = try #require(bridge.codeSuggestions(partialInput: "7-harbor-ro", maxResults: 8))
+        #expect(second.ok)
+        #expect(second.completedPrefix == "7-harbor-")
+        #expect(second.wordPrefix == "ro")
+        #expect(second.suggestions.contains("rocket"))
+
+        let arabicDigits = try #require(bridge.codeSuggestions(partialInput: "\u{0667} har", maxResults: 8))
+        #expect(arabicDigits.ok)
+        #expect(arabicDigits.completedPrefix == "7-")
+        #expect(arabicDigits.suggestions.contains("harbor"))
+
+        let trailingSep = try #require(bridge.codeSuggestions(partialInput: "7-", maxResults: 8))
+        #expect(trailingSep.ok)
+        #expect(trailingSep.suggestions.isEmpty)
+    }
+
+    @Test("Formats ICU plurals and enforces critical security string gates across locales")
+    func icuFormatMessageAndSecurityGates() throws {
+        let one = try #require(
+            bridge.formatMessage(
+                key: "sendDoneBody",
+                args: ["count": .count(1)],
+                preferredLanguages: ["en-US"],
+                numericLocale: "en_US"
+            )
+        )
+        #expect(one.ok)
+        #expect(one.text == "The file arrived intact.")
+        #expect(!one.needsEnglishFallback)
+
+        let plural = try #require(
+            bridge.formatMessage(
+                key: "receiveOfferSummary",
+                args: ["files": .count(3), "size": .text("2.4 MB")],
+                preferredLanguages: ["en-US"],
+                numericLocale: "en_US"
+            )
+        )
+        #expect(plural.ok)
+        #expect(plural.text == "3 files · 2.4 MB")
+
+        let arCritical = try #require(
+            bridge.formatMessage(
+                key: "receiveAccept",
+                args: [:],
+                preferredLanguages: ["ar-SA"],
+                numericLocale: "ar_SA"
+            )
+        )
+        #expect(arCritical.ok)
+        #expect(arCritical.needsEnglishFallback)
+        #expect(arCritical.text == "Accept")
+
+        let jaVersion = try #require(
+            bridge.formatMessage(
+                key: "settingsVersion",
+                args: ["version": .text("0.3.0-beta.6")],
+                preferredLanguages: ["ja-JP"],
+                numericLocale: "ja_JP"
+            )
+        )
+        #expect(jaVersion.ok)
+        #expect(jaVersion.text.contains("0.3.0-beta.6"))
+    }
+
+    @Test("Inspects outbound text for byte limits and hidden Bidi characters")
+    @MainActor
+    func sendTextInspectionAndLimitGuard() throws {
+        let suite = "app.totaldrop.ios.tests.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+        let model = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US",
+            registerBackgroundTasks: false,
+            settingsSuiteName: suite
+        )
+
+        let small = try #require(model.inspectSendText("hello\u{202E}world"))
+        #expect(small.ok)
+        #expect(!small.tooLong)
+        #expect(small.hasHiddenControls)
+        #expect(small.preview == "hello<U+202E>world")
+
+        let oversized = String(repeating: "a", count: Int(small.maxBytes) + 1)
+        let big = try #require(model.inspectSendText(oversized))
+        #expect(big.ok)
+        #expect(big.tooLong)
+        #expect(big.tooLongMessage != nil)
+
+        model.startSendText(oversized)
+        if case .failed(let headline, _, _) = model.phase {
+            #expect(!headline.isEmpty)
+        } else {
+            Issue.record("Expected oversized text send to fail locally before opening a session")
+        }
+    }
+
+    @Test("Persists validated settings and rejects invalid URLs without clobbering")
+    @MainActor
+    func settingsStorePersistence() {
+        let suite = "app.totaldrop.ios.tests.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+        let model = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US",
+            registerBackgroundTasks: false,
+            settingsSuiteName: suite
+        )
+
+        let saved = model.saveSettings(
+            rendezvous: "  wss://custom-rv.example/v0  ",
+            relay: "wss://custom-relay.example/v0/relay",
+            privacyMode: true,
+            strongerCode: true
+        )
+        if case .saved(let normalized) = saved {
+            #expect(normalized.rendezvousServer == "wss://custom-rv.example/v0")
+            #expect(normalized.privacyMode)
+            #expect(normalized.strongerCode)
+        } else {
+            Issue.record("Expected valid settings to save")
+        }
+
+        let bad = model.saveSettings(rendezvous: "http://insecure.example")
+        #expect(bad == .invalidRendezvousURL)
+        #expect(model.rendezvousServer == "wss://custom-rv.example/v0")
+
+        let reloaded = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US",
+            registerBackgroundTasks: false,
+            settingsSuiteName: suite
+        )
+        #expect(reloaded.rendezvousServer == "wss://custom-rv.example/v0")
+        #expect(reloaded.relayServer == "wss://custom-relay.example/v0/relay")
+        #expect(reloaded.privacyMode)
+        #expect(reloaded.strongerCode)
+
+        reloaded.resetServersToDefault()
+        #expect(reloaded.rendezvousServer == PersistedIOSSettings.defaultRendezvousServer)
+        #expect(reloaded.relayServer == PersistedIOSSettings.defaultRelayServer)
+    }
+
+    @Test("Round-trips generated QR image through CoreImage decoder and Rust extractor")
+    @MainActor
+    func qrCodeImageRoundTrip() throws {
+        let suite = "app.totaldrop.ios.tests.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+        let model = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US",
+            registerBackgroundTasks: false,
+            settingsSuiteName: suite
+        )
+
+        #if canImport(UIKit)
+        let image = try #require(SendView.generateQRImage(payload: "https://totaldrop.app/r#7-harbor-rocket"))
+        let pngData = try #require(image.pngData())
+        let decoded = try #require(QRImageDecoder.decodeQRCode(from: pngData))
+        #expect(decoded == "https://totaldrop.app/r#7-harbor-rocket")
+        #expect(model.applyScannedQRPayload(decoded))
+        #expect(model.receiveCodeInput == "7-harbor-rocket")
+        #endif
+
+        #expect(!model.applyScannedQRPayload("https://unrelated.example/not-a-code"))
+        #expect(model.bannerMessage == model.l10n("receiveQrNotFound"))
+    }
+
+    @Test("KoseMarkSpec matches docs/tasarim.md geometry and 3.2s quarter-turn cycle")
+    func koseMarkGeometryAndMotion() {
+        #expect(KoseMarkSpec.canvasSize == 112.0)
+        #expect(KoseMarkSpec.centerX == 55.0)
+        #expect(KoseMarkSpec.centerY == 57.0)
+        #expect(KoseMarkSpec.radius == 42.0)
+        #expect(KoseMarkSpec.cycleSeconds == 3.2)
+
+        #expect(abs(KoseMarkSpec.rotationDegrees(at: 0.0) - 0.0) < 0.01)
+        #expect(abs(KoseMarkSpec.rotationDegrees(at: 0.6) - 90.0) < 0.01)
+        #expect(abs(KoseMarkSpec.rotationDegrees(at: 0.75) - 90.0) < 0.01)
+        #expect(abs(KoseMarkSpec.rotationDegrees(at: 1.4) - 180.0) < 0.01)
+        #expect(abs(KoseMarkSpec.rotationDegrees(at: 2.2) - 270.0) < 0.01)
+        #expect(abs(KoseMarkSpec.rotationDegrees(at: 3.1) - 0.0) < 0.01)
+        #expect(KoseMarkSpec.rotationDegrees(at: .nan) == 0.0)
+
+        let path = KoseMarkShape().path(in: CGRect(x: 0, y: 0, width: 112, height: 112))
+        #expect(!path.isEmpty)
+    }
+
+    @Test("Supports all four RTL locales and CJK layout direction accurately")
+    @MainActor
+    func rtlAndCjkLocales() {
+        for rtlLang in ["ar-SA", "fa-IR", "he-IL", "ur-PK"] {
+            let model = IOSAppModel(
+                bridge: bridge,
+                preferredLanguages: [rtlLang],
+                numericLocale: rtlLang,
+                registerBackgroundTasks: false
+            )
+            #expect(model.layoutDirection == .rightToLeft)
+        }
+        let ja = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["ja-JP"],
+            numericLocale: "ja_JP",
+            registerBackgroundTasks: false
+        )
+        #expect(ja.layoutDirection == .leftToRight)
+        #expect(!ja.l10n("sendTitle").isEmpty)
     }
 }

@@ -40,6 +40,8 @@ let package = Package(
                 .linkedFramework("BackgroundTasks"),
                 .linkedFramework("CoreImage"),
                 .linkedFramework("UniformTypeIdentifiers"),
+                .linkedFramework("PhotosUI"),
+                .linkedFramework("AVFoundation"),
                 .linkedFramework("Security"),
                 .linkedFramework("SystemConfiguration"),
                 .linkedFramework("CoreFoundation"),

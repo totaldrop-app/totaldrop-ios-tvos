@@ -16,11 +16,12 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use totaldrop_apple_mobile_bridge::{
     AppleMobileL10n, BackgroundDirection, MobileActivityState, MobileTransferConfig,
     ShareExtensionSkipReason, UNIVERSAL_LINK_PREFIX, UniversalLinkRoute, format_voiceover_code,
-    parse_background_checkpoint_json, parse_ios_share_manifest_json, parse_universal_link,
+    inspect_send_text, parse_background_checkpoint_json, parse_ios_share_manifest_json,
+    parse_universal_link, suggest_code_words,
 };
 use totaldrop_l10n::{Arg, Domain, Strings};
 use totaldrop_proto::TransferCode;
@@ -169,6 +170,47 @@ struct SanitizedTextDto {
     display_text: String,
     shortened: bool,
     had_hidden_controls: bool,
+}
+
+#[derive(Serialize)]
+struct ValidateServerUrlDto {
+    ok: bool,
+    valid: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    normalized: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+struct CodeSuggestionsDto {
+    ok: bool,
+    completed_prefix: String,
+    word_prefix: String,
+    suggestions: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct FormatMessageDto {
+    ok: bool,
+    text: String,
+    needs_english_fallback: bool,
+}
+
+#[derive(Serialize)]
+struct SendTextInspectionDto {
+    ok: bool,
+    byte_len: u64,
+    max_bytes: u64,
+    is_empty: bool,
+    too_long: bool,
+    has_hidden_controls: bool,
+    shortened: bool,
+    preview: String,
+    formatted_size: String,
+    formatted_limit: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    too_long_message: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -803,6 +845,228 @@ pub unsafe extern "C" fn totaldrop_mobile_format_progress_json(
         let (_, strings) = build_l10n(langs, numeric);
         let parts = compute_progress_parts(done_bytes, total_bytes, &strings);
         serialize_or_error(&parts)
+    })
+}
+
+/// Validates and normalizes a rendezvous or relay server URL (`wss://` or loopback `ws://`).
+///
+/// # Safety
+///
+/// `raw_url` must either be null or point to a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn totaldrop_mobile_validate_server_url_json(
+    raw_url: *const c_char,
+) -> *mut c_char {
+    guard_ffi_json(|| {
+        // SAFETY: Forwarded from this function's safety contract.
+        let url_opt = match unsafe { read_optional_c_str(raw_url) } {
+            Ok(v) => v,
+            Err(msg) => return error_json("invalid_utf8", Some("settingsServerInvalid"), msg),
+        };
+        let Some(url) = url_opt else {
+            return error_json(
+                "null_pointer",
+                Some("settingsServerInvalid"),
+                "raw_url must not be null",
+            );
+        };
+        let dto = match MobileTransferConfig::validate_server_url(url) {
+            Ok(normalized) => ValidateServerUrlDto {
+                ok: true,
+                valid: true,
+                normalized: Some(normalized),
+                reason: None,
+            },
+            Err(reason) => ValidateServerUrlDto {
+                ok: true,
+                valid: false,
+                normalized: None,
+                reason: Some(reason),
+            },
+        };
+        serialize_or_error(&dto)
+    })
+}
+
+/// Returns English BIP-39 word completions for the active word slot of a
+/// partially entered transfer code.
+///
+/// # Safety
+///
+/// `partial_input` must either be null or point to a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn totaldrop_mobile_code_suggestions_json(
+    partial_input: *const c_char,
+    max_results: u32,
+) -> *mut c_char {
+    guard_ffi_json(|| {
+        // SAFETY: Forwarded from this function's safety contract.
+        let input_opt = match unsafe { read_optional_c_str(partial_input) } {
+            Ok(v) => v,
+            Err(msg) => return error_json("invalid_utf8", Some("errorInvalidCode"), msg),
+        };
+        let input = input_opt.unwrap_or("");
+        let limit = usize::try_from(max_results).unwrap_or(8);
+        let result = suggest_code_words(input, limit);
+        let dto = CodeSuggestionsDto {
+            ok: true,
+            completed_prefix: result.completed_prefix,
+            word_prefix: result.word_prefix,
+            suggestions: result.suggestions,
+        };
+        serialize_or_error(&dto)
+    })
+}
+
+/// Formats a parameterized ICU message from `totaldrop-l10n` (`Domain::App`),
+/// enforcing `l10n/status.json` critical security string gates.
+///
+/// `args_json` may be `NULL`, empty, or a JSON object mapping placeholder names
+/// to strings (`Arg::Text`) or non-negative integers (`Arg::Count`).
+///
+/// # Safety
+///
+/// Each non-null pointer must point to a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn totaldrop_mobile_format_message_json(
+    key: *const c_char,
+    args_json: *const c_char,
+    preferred_langs_json: *const c_char,
+    numeric_locale: *const c_char,
+) -> *mut c_char {
+    guard_ffi_json(|| {
+        // SAFETY: Forwarded from this function's safety contract.
+        let key_opt = match unsafe { read_optional_c_str(key) } {
+            Ok(v) => v,
+            Err(msg) => return error_json("invalid_utf8", Some("errorOther"), msg),
+        };
+        let Some(msg_key) = key_opt.map(str::trim).filter(|s| !s.is_empty()) else {
+            return error_json("null_pointer", Some("errorOther"), "key must not be empty");
+        };
+        // SAFETY: Forwarded from this function's safety contract.
+        let raw_args = match unsafe { read_optional_c_str(args_json) } {
+            Ok(v) => v,
+            Err(msg) => return error_json("invalid_utf8", Some("errorOther"), msg),
+        };
+        // SAFETY: Forwarded from this function's safety contract.
+        let langs = match unsafe { read_optional_c_str(preferred_langs_json) } {
+            Ok(v) => v,
+            Err(msg) => return error_json("invalid_utf8", Some("errorOther"), msg),
+        };
+        // SAFETY: Forwarded from this function's safety contract.
+        let numeric = match unsafe { read_optional_c_str(numeric_locale) } {
+            Ok(v) => v,
+            Err(msg) => return error_json("invalid_utf8", Some("errorOther"), msg),
+        };
+
+        enum OwnedArg {
+            Text(String),
+            Count(u64),
+        }
+
+        let mut owned_args: Vec<(String, OwnedArg)> = Vec::new();
+        if let Some(json_str) = raw_args.map(str::trim).filter(|s| !s.is_empty()) {
+            let parsed: Value = match serde_json::from_str(json_str) {
+                Ok(v) => v,
+                Err(_) => {
+                    return error_json("invalid_args", Some("errorOther"), "invalid args JSON");
+                }
+            };
+            let Some(map) = parsed.as_object() else {
+                return error_json(
+                    "invalid_args",
+                    Some("errorOther"),
+                    "args_json must be a JSON object",
+                );
+            };
+            for (arg_name, val) in map {
+                if let Some(n) = val.as_u64() {
+                    owned_args.push((arg_name.clone(), OwnedArg::Count(n)));
+                } else if let Some(s) = val.as_str() {
+                    owned_args.push((arg_name.clone(), OwnedArg::Text(s.to_owned())));
+                } else {
+                    return error_json(
+                        "invalid_args",
+                        Some("errorOther"),
+                        "args_json values must be strings or unsigned integers",
+                    );
+                }
+            }
+        }
+
+        let borrowed: Vec<(&str, Arg<'_>)> = owned_args
+            .iter()
+            .map(|(k, v)| {
+                let arg = match v {
+                    OwnedArg::Text(s) => Arg::Text(s.as_str()),
+                    OwnedArg::Count(n) => Arg::Count(*n),
+                };
+                (k.as_str(), arg)
+            })
+            .collect();
+
+        let (l10n, _) = build_l10n(langs, numeric);
+        let (text, needs_english_fallback) = l10n.format_message(msg_key, &borrowed);
+        let dto = FormatMessageDto {
+            ok: true,
+            text,
+            needs_english_fallback,
+        };
+        serialize_or_error(&dto)
+    })
+}
+
+/// Inspects outbound inline text against `totaldrop_core::MAX_TEXT`, revealing
+/// hidden control/Bidi code points and formatting localized byte counts.
+///
+/// # Safety
+///
+/// Each non-null pointer must point to a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn totaldrop_mobile_inspect_send_text_json(
+    raw_text: *const c_char,
+    preferred_langs_json: *const c_char,
+    numeric_locale: *const c_char,
+) -> *mut c_char {
+    guard_ffi_json(|| {
+        // SAFETY: Forwarded from this function's safety contract.
+        let text_opt = match unsafe { read_optional_c_str(raw_text) } {
+            Ok(v) => v,
+            Err(msg) => return error_json("invalid_utf8", Some("errorOther"), msg),
+        };
+        let Some(text) = text_opt else {
+            return error_json(
+                "null_pointer",
+                Some("errorOther"),
+                "raw_text must not be null",
+            );
+        };
+        // SAFETY: Forwarded from this function's safety contract.
+        let langs = match unsafe { read_optional_c_str(preferred_langs_json) } {
+            Ok(v) => v,
+            Err(msg) => return error_json("invalid_utf8", Some("errorOther"), msg),
+        };
+        // SAFETY: Forwarded from this function's safety contract.
+        let numeric = match unsafe { read_optional_c_str(numeric_locale) } {
+            Ok(v) => v,
+            Err(msg) => return error_json("invalid_utf8", Some("errorOther"), msg),
+        };
+        let (l10n, _) = build_l10n(langs, numeric);
+        let inspected = inspect_send_text(text, &l10n);
+        let dto = SendTextInspectionDto {
+            ok: true,
+            byte_len: inspected.byte_len,
+            max_bytes: inspected.max_bytes,
+            is_empty: inspected.is_empty,
+            too_long: inspected.too_long,
+            has_hidden_controls: inspected.has_hidden_controls,
+            shortened: inspected.shortened,
+            preview: inspected.preview,
+            formatted_size: inspected.formatted_size,
+            formatted_limit: inspected.formatted_limit,
+            too_long_message: inspected.too_long_message,
+        };
+        serialize_or_error(&dto)
     })
 }
 
@@ -1478,13 +1742,122 @@ mod tests {
             text_done.last().unwrap()["sanitized_text"],
             "iOS/tvOS note <U+202E>rtl"
         );
-        let _ = poll_events_until(text_send, Duration::from_secs(15), |ev| {
+        assert_eq!(
+            text_done.last().unwrap()["headline"],
+            "Text received and verified"
+        );
+        let text_send_done = poll_events_until(text_send, Duration::from_secs(15), |ev| {
             ev["event"] == "done" || ev["event"] == "failed"
         });
+        assert_eq!(
+            text_send_done.last().unwrap()["headline"],
+            "Sent and verified"
+        );
+        assert_eq!(
+            text_send_done.last().unwrap()["summary_line"],
+            "The text arrived intact."
+        );
         assert_eq!(totaldrop_mobile_session_destroy(text_send), FFI_OK);
         assert_eq!(totaldrop_mobile_session_destroy(text_recv), FFI_OK);
 
         rv_task.abort();
         let _ = std::fs::remove_dir_all(&temp_root);
+    }
+
+    #[test]
+    fn server_url_suggestions_format_message_and_send_text_ffi_contracts() {
+        // Server URL validation
+        let good_url = take_json(unsafe {
+            totaldrop_mobile_validate_server_url_json(
+                cstr("  wss://rendezvous.example/v0  ").as_ptr(),
+            )
+        });
+        assert_eq!(good_url["ok"], true);
+        assert_eq!(good_url["valid"], true);
+        assert_eq!(good_url["normalized"], "wss://rendezvous.example/v0");
+
+        let bad_url = take_json(unsafe {
+            totaldrop_mobile_validate_server_url_json(cstr("http://insecure.example").as_ptr())
+        });
+        assert_eq!(bad_url["ok"], true);
+        assert_eq!(bad_url["valid"], false);
+
+        let null_url = take_json(unsafe { totaldrop_mobile_validate_server_url_json(ptr::null()) });
+        assert_eq!(null_url["ok"], false);
+        assert_eq!(null_url["error"]["kind"], "null_pointer");
+
+        // BIP-39 suggestions
+        let sug = take_json(unsafe {
+            totaldrop_mobile_code_suggestions_json(cstr("7-harbor-ro").as_ptr(), 6)
+        });
+        assert_eq!(sug["ok"], true);
+        assert_eq!(sug["completed_prefix"], "7-harbor-");
+        assert_eq!(sug["word_prefix"], "ro");
+        assert!(
+            sug["suggestions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "rocket")
+        );
+
+        let null_sug = take_json(unsafe { totaldrop_mobile_code_suggestions_json(ptr::null(), 5) });
+        assert_eq!(null_sug["ok"], true);
+        assert!(null_sug["suggestions"].as_array().unwrap().is_empty());
+
+        // ICU format_message across locales + critical security fallback
+        let en_plural = take_json(unsafe {
+            totaldrop_mobile_format_message_json(
+                cstr("receiveOfferSummary").as_ptr(),
+                cstr(r#"{"files":2,"size":"1.5 MB"}"#).as_ptr(),
+                cstr(r#"["en-US"]"#).as_ptr(),
+                cstr("en_US").as_ptr(),
+            )
+        });
+        assert_eq!(en_plural["ok"], true);
+        assert_eq!(en_plural["text"], "2 files · 1.5 MB");
+        assert_eq!(en_plural["needs_english_fallback"], false);
+
+        let ar_critical = take_json(unsafe {
+            totaldrop_mobile_format_message_json(
+                cstr("receiveAccept").as_ptr(),
+                ptr::null(),
+                cstr(r#"["ar-SA"]"#).as_ptr(),
+                cstr("ar_SA").as_ptr(),
+            )
+        });
+        assert_eq!(ar_critical["ok"], true);
+        assert_eq!(ar_critical["text"], "Accept");
+        assert_eq!(ar_critical["needs_english_fallback"], true);
+
+        let bad_args = take_json(unsafe {
+            totaldrop_mobile_format_message_json(
+                cstr("sendDoneBody").as_ptr(),
+                cstr("[1,2,3]").as_ptr(),
+                cstr("en").as_ptr(),
+                ptr::null(),
+            )
+        });
+        assert_eq!(bad_args["ok"], false);
+        assert_eq!(bad_args["error"]["kind"], "invalid_args");
+
+        // Send text inspection
+        let inspected = take_json(unsafe {
+            totaldrop_mobile_inspect_send_text_json(
+                cstr("hello\u{202E}bidi").as_ptr(),
+                cstr(r#"["tr-TR"]"#).as_ptr(),
+                cstr("tr_TR").as_ptr(),
+            )
+        });
+        assert_eq!(inspected["ok"], true);
+        assert_eq!(inspected["too_long"], false);
+        assert_eq!(inspected["has_hidden_controls"], true);
+        assert_eq!(inspected["preview"], "hello<U+202E>bidi");
+
+        let null_txt = take_json(unsafe {
+            totaldrop_mobile_inspect_send_text_json(ptr::null(), ptr::null(), ptr::null())
+        });
+        assert_eq!(null_txt["ok"], false);
+        assert_eq!(null_txt["error"]["kind"], "null_pointer");
     }
 }
