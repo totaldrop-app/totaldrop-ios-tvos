@@ -1,0 +1,252 @@
+# SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Tag-gated TestFlight / App Store release & account-free unsigned IPA dry-run
+# workflow for TotalDrop on iOS (ADR 0009, ADR 0020).
+#
+# Modes:
+#   - `workflow_dispatch` with `mode=unsigned-dry-run` (default): 100% account-free
+#     build on pinned `macos-15` producing a verified reproducible `.ipa` + `SHA256SUMS`.
+#   - `push` of an `ios-v*` tag (or `workflow_dispatch` with `mode=testflight`):
+#     requires GitHub `apple-ios-release` environment secrets & co-maintainer approval,
+#     archives a signed `.ipa`, verifies it, attests Sigstore OIDC provenance, and
+#     uploads to TestFlight via App Store Connect API key (`.p8`).
+name: Release iOS (TestFlight & App Store)
+
+on:
+  push:
+    tags:
+      - "ios-v*"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Release execution mode"
+        type: choice
+        default: unsigned-dry-run
+        options:
+          - unsigned-dry-run
+          - testflight
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-release-${{ github.ref }}
+  cancel-in-progress: "${{ !startsWith(github.ref, 'refs/tags/') }}"
+
+env:
+  APP_VERSION: "0.3.0-beta.6"
+  APPLE_SHORT_VERSION: "0.3.0"
+  APPLE_BUILD_NUMBER: "6"
+  SOURCE_DATE_EPOCH: "1760000000"
+  IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+
+jobs:
+  unsigned-dry-run:
+    name: Account-Free iOS IPA Dry-Run (macos-15)
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'unsigned-dry-run'
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify versions, assets, and App Store listings
+        run: |
+          python3 tools/check-versions.py
+          python3 tools/render-apple-mobile-assets.py --check
+          python3 tools/generate-appstore-listings.py --check
+          python3 tools/verify-ipa-artifact.py --self-test
+      - name: Install pinned Rust toolchain and iOS targets
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+      - name: Build Rust FFI XCFramework (iOS device + universal simulator)
+        run: |
+          cargo build --release --locked -p totaldrop-apple-mobile-ffi --target aarch64-apple-ios
+          cargo build --release --locked -p totaldrop-apple-mobile-ffi --target aarch64-apple-ios-sim
+          cargo build --release --locked -p totaldrop-apple-mobile-ffi --target x86_64-apple-ios
+          ./target-tvos-arm64/build-xcframework.sh --ios-only --skip-build
+          python3 tools/verify-xcframework.py \
+            --xcframework dist/TotalDropAppleMobileFFI.xcframework \
+            --check-native
+      - name: Build & verify unsigned deterministic iOS IPA
+        run: |
+          ./tools/build-ios-app.sh --device-unsigned \
+            --output-ipa "dist/TotalDrop-iOS-${APP_VERSION}-arm64-unsigned.ipa"
+          python3 tools/verify-ipa-artifact.py \
+            --ipa "dist/TotalDrop-iOS-${APP_VERSION}-arm64-unsigned.ipa" \
+            --expected-short-version "${APPLE_SHORT_VERSION}" \
+            --expected-build-number "${APPLE_BUILD_NUMBER}" \
+            --require-compiled-assets
+      - name: Upload unsigned dry-run IPA & checksums
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: totaldrop-ios-unsigned-dry-run-${{ env.APP_VERSION }}
+          path: |
+            dist/TotalDrop-iOS-0.3.0-beta.6-arm64-unsigned.ipa
+            dist/TotalDrop-iOS-0.3.0-beta.6-arm64-unsigned.ipa.sha256
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  signed-testflight:
+    name: Signed iOS Archive, Provenance & TestFlight Upload (macos-15)
+    if: startsWith(github.ref, 'refs/tags/ios-v') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'testflight')
+    runs-on: macos-15
+    environment: apple-ios-release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Enforce release tag ancestry on main and version alignment
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        run: |
+          TAG_NAME="${GITHUB_REF#refs/tags/}"
+          EXPECTED_TAG="ios-v${APP_VERSION}"
+          if [ "${TAG_NAME}" != "${EXPECTED_TAG}" ]; then
+            echo "::error::Tag ${TAG_NAME} does not match expected ${EXPECTED_TAG}"
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "::error::Release tag ${TAG_NAME} (${GITHUB_SHA}) is not an ancestor of origin/main"
+            exit 1
+          fi
+      - name: Verify pre-release static gates
+        run: |
+          python3 tools/check-versions.py
+          python3 tools/render-apple-mobile-assets.py --check
+          python3 tools/generate-appstore-listings.py --check
+          python3 tools/verify-ipa-artifact.py --self-test
+      - name: Install pinned Rust toolchain and iOS targets
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+      - name: Build Rust FFI XCFramework (iOS device + universal simulator)
+        run: |
+          cargo build --release --locked -p totaldrop-apple-mobile-ffi --target aarch64-apple-ios
+          cargo build --release --locked -p totaldrop-apple-mobile-ffi --target aarch64-apple-ios-sim
+          cargo build --release --locked -p totaldrop-apple-mobile-ffi --target x86_64-apple-ios
+          ./target-tvos-arm64/build-xcframework.sh --ios-only --skip-build
+          python3 tools/verify-xcframework.py \
+            --xcframework dist/TotalDropAppleMobileFFI.xcframework \
+            --check-native
+      - name: Build signed IPA, verify structure, and upload to TestFlight
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_DIST_CERT_P12_B64: ${{ secrets.APPLE_DIST_CERT_P12_B64 }}
+          APPLE_DIST_CERT_PASSWORD: ${{ secrets.APPLE_DIST_CERT_PASSWORD }}
+          APPLE_APP_PROFILE_B64: ${{ secrets.APPLE_APP_PROFILE_B64 }}
+          APPLE_APP_PROFILE_NAME: ${{ secrets.APPLE_APP_PROFILE_NAME }}
+          APPLE_EXT_PROFILE_B64: ${{ secrets.APPLE_EXT_PROFILE_B64 }}
+          APPLE_EXT_PROFILE_NAME: ${{ secrets.APPLE_EXT_PROFILE_NAME }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8_B64: ${{ secrets.ASC_API_KEY_P8_B64 }}
+        run: |
+          set -euo pipefail
+          for req in \
+            APPLE_TEAM_ID APPLE_SIGNING_IDENTITY APPLE_DIST_CERT_P12_B64 \
+            APPLE_DIST_CERT_PASSWORD APPLE_APP_PROFILE_B64 APPLE_APP_PROFILE_NAME \
+            APPLE_EXT_PROFILE_B64 APPLE_EXT_PROFILE_NAME \
+            ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_P8_B64; do
+            if [ -z "${!req:-}" ]; then
+              echo "::error::Missing required apple-ios-release secret: ${req}"
+              exit 1
+            fi
+          done
+
+          SECRETS_DIR="${RUNNER_TEMP}/apple-signing"
+          KEYCHAIN_PATH="${SECRETS_DIR}/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          PROFILES_DIR="${HOME}/Library/MobileDevice/Provisioning Profiles"
+          API_KEY_DIR="${HOME}/.appstoreconnect/private_keys"
+          mkdir -p "${SECRETS_DIR}" "${PROFILES_DIR}" "${API_KEY_DIR}"
+          chmod 700 "${SECRETS_DIR}" "${API_KEY_DIR}"
+
+          cleanup() {
+            security delete-keychain "${KEYCHAIN_PATH}" >/dev/null 2>&1 || true
+            rm -rf "${SECRETS_DIR}" "${API_KEY_DIR}/AuthKey_${ASC_API_KEY_ID}.p8" \
+              "${PROFILES_DIR}/totaldrop-app.mobileprovision" \
+              "${PROFILES_DIR}/totaldrop-share.mobileprovision"
+          }
+          trap cleanup EXIT
+
+          printf '%s' "${APPLE_DIST_CERT_P12_B64}" | base64 --decode > "${SECRETS_DIR}/dist.p12"
+          printf '%s' "${APPLE_APP_PROFILE_B64}" | base64 --decode > "${PROFILES_DIR}/totaldrop-app.mobileprovision"
+          printf '%s' "${APPLE_EXT_PROFILE_B64}" | base64 --decode > "${PROFILES_DIR}/totaldrop-share.mobileprovision"
+          printf '%s' "${ASC_API_KEY_P8_B64}" | base64 --decode > "${API_KEY_DIR}/AuthKey_${ASC_API_KEY_ID}.p8"
+          chmod 600 "${API_KEY_DIR}/AuthKey_${ASC_API_KEY_ID}.p8"
+
+          security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+          security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security import "${SECRETS_DIR}/dist.p12" -P "${APPLE_DIST_CERT_PASSWORD}" \
+            -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
+          security set-key-partition-list -S apple-tool:,apple: -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security list-keychains -d user -s "${KEYCHAIN_PATH}"
+
+          cat > "${SECRETS_DIR}/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>${APPLE_TEAM_ID}</string>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>app.totaldrop.ios</key>
+              <string>${APPLE_APP_PROFILE_NAME}</string>
+              <key>app.totaldrop.ios.share</key>
+              <string>${APPLE_EXT_PROFILE_NAME}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          OUT_IPA="dist/TotalDrop-iOS-${APP_VERSION}-arm64.ipa"
+          DEVELOPMENT_TEAM="${APPLE_TEAM_ID}" \
+          CODE_SIGN_IDENTITY="${APPLE_SIGNING_IDENTITY}" \
+          APP_PROVISIONING_PROFILE="${APPLE_APP_PROFILE_NAME}" \
+          EXT_PROVISIONING_PROFILE="${APPLE_EXT_PROFILE_NAME}" \
+            ./tools/build-ios-app.sh \
+              --signed-archive \
+              --export-options "${SECRETS_DIR}/ExportOptions.plist" \
+              --output-ipa "${OUT_IPA}"
+
+          python3 tools/verify-ipa-artifact.py \
+            --ipa "${OUT_IPA}" \
+            --expected-short-version "${APPLE_SHORT_VERSION}" \
+            --expected-build-number "${APPLE_BUILD_NUMBER}" \
+            --require-compiled-assets
+
+          xcrun altool --upload-app \
+            -f "${OUT_IPA}" \
+            -t ios \
+            --apiKey "${ASC_API_KEY_ID}" \
+            --apiIssuer "${ASC_API_ISSUER_ID}"
+      - name: Upload signed IPA & SHA256SUMS
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: totaldrop-ios-signed-${{ env.APP_VERSION }}
+          path: |
+            dist/TotalDrop-iOS-0.3.0-beta.6-arm64.ipa
+            dist/SHA256SUMS
+          if-no-files-found: error
+      - name: Attest Sigstore OIDC build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/TotalDrop-iOS-0.3.0-beta.6-arm64.ipa

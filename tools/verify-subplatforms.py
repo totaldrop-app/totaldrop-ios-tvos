@@ -68,32 +68,40 @@ def main() -> int:
         subprocess.run(["sh", build_rel, "--check-recipe"], cwd=REPO_ROOT, check=True, stdout=subprocess.DEVNULL)
         subprocess.run(["sh", verify_rel, "--check-recipe"], cwd=REPO_ROOT, check=True, stdout=subprocess.DEVNULL)
 
-        # End-to-end staged archive build + SHA256SUMS verification on portable tar.gz units
-        if fmt in ("tar-gz", "static-tar-gz", "wasm32-simd128", "wasm32-baseline") and shutil.which("tar") and shutil.which("sha256sum"):
+        # End-to-end staged archive build + SHA256SUMS + determinism verification on portable & iOS units
+        if fmt in ("ios-ipa", "tar-gz", "static-tar-gz", "wasm32-simd128", "wasm32-baseline"):
             with tempfile.TemporaryDirectory() as tmp:
                 tmp_path = Path(tmp)
                 stage_in = tmp_path / "stage"
-                out_dir = tmp_path / "out"
+                out_a = tmp_path / "out_a"
+                out_b = tmp_path / "out_b"
                 stage_in.mkdir()
-                (stage_in / "totaldrop").write_bytes(b"#!/bin/sh\necho totaldrop\n")
-                (stage_in / "totaldrop.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00")
-                subprocess.run(
-                    ["sh", build_rel, "--package-staged", stage_in.as_posix(), out_dir.as_posix()],
-                    cwd=REPO_ROOT,
-                    check=True,
-                    stdout=subprocess.DEVNULL,
-                )
-                subprocess.run(
-                    ["sh", verify_rel, out_dir.as_posix()],
-                    cwd=REPO_ROOT,
-                    check=True,
-                    stdout=subprocess.DEVNULL,
-                )
+                (stage_in / "Payload").mkdir()
+                (stage_in / "Payload" / "README.txt").write_bytes(b"totaldrop-staged-smoke\n")
+                for out_dir in (out_a, out_b):
+                    subprocess.run(
+                        ["sh", build_rel, "--package-staged", stage_in.as_posix(), out_dir.as_posix()],
+                        cwd=REPO_ROOT,
+                        check=True,
+                        stdout=subprocess.DEVNULL,
+                    )
+                    subprocess.run(
+                        ["sh", verify_rel, out_dir.as_posix()],
+                        cwd=REPO_ROOT,
+                        check=True,
+                        stdout=subprocess.DEVNULL,
+                    )
+                art_name = data["artifact_name"]
+                bytes_a = (out_a / art_name).read_bytes()
+                bytes_b = (out_b / art_name).read_bytes()
+                assert bytes_a == bytes_b, f"non-deterministic artifact output for {expected_unit_id}"
+                if art_name.endswith(".ipa"):
+                    assert bytes_a[:4] == b"PK\x03\x04", f"{expected_unit_id} .ipa must be a ZIP archive"
                 portable_tested += 1
 
     print(
         f"subplatforms OK ({EXPECTED_REPO}): {len(recipes)}/{EXPECTED_UNITS} isolated units verified "
-        f"(portable archive smoke tests={portable_tested})."
+        f"(deterministic archive smoke tests={portable_tested})."
     )
     return 0
 

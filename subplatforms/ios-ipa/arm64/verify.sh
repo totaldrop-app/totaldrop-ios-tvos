@@ -22,8 +22,27 @@ if [ "${1:-}" = "--check-recipe" ]; then
 fi
 
 ART_DIR="${1:?usage: verify.sh [--check-recipe | <artifact-dir>]}"
-[ -f "$ART_DIR/TotalDrop-iOS-0.3.0-beta.6-arm64.ipa" ] || { echo "missing artifact $ART_DIR/TotalDrop-iOS-0.3.0-beta.6-arm64.ipa" >&2; exit 1; }
-[ -s "$ART_DIR/TotalDrop-iOS-0.3.0-beta.6-arm64.ipa" ] || { echo "empty artifact $ART_DIR/TotalDrop-iOS-0.3.0-beta.6-arm64.ipa" >&2; exit 1; }
+ART_FILE="$ART_DIR/TotalDrop-iOS-0.3.0-beta.6-arm64.ipa"
+[ -f "$ART_FILE" ] || { echo "missing artifact $ART_FILE" >&2; exit 1; }
+[ -s "$ART_FILE" ] || { echo "empty artifact $ART_FILE" >&2; exit 1; }
 [ -f "$ART_DIR/SHA256SUMS" ] || { echo "missing $ART_DIR/SHA256SUMS" >&2; exit 1; }
-(cd "$ART_DIR" && sha256sum -c SHA256SUMS)
-echo "artifact verified: $ART_DIR/TotalDrop-iOS-0.3.0-beta.6-arm64.ipa"
+python3 - "$ART_FILE" <<'PY'
+import sys, zipfile
+from pathlib import Path
+p = Path(sys.argv[1])
+if p.read_bytes()[:4] != b"PK\x03\x04":
+    raise SystemExit(f"error: {p.name} is not a ZIP IPA archive")
+with zipfile.ZipFile(p, "r") as zf:
+    bad = zf.testzip()
+    if bad is not None:
+        raise SystemExit(f"error: corrupt ZIP entry {bad}")
+PY
+(
+  cd "$ART_DIR"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum -c SHA256SUMS
+  else
+    shasum -a 256 -c SHA256SUMS
+  fi
+)
+echo "artifact verified: $ART_FILE"
