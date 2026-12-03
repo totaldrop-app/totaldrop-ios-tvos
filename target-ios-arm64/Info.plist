@@ -19,13 +19,23 @@
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.3.0-beta.6</string>
+  <string>0.3.0</string>
   <key>CFBundleVersion</key>
   <string>6</string>
+  <key>TotalDropDisplayVersion</key>
+  <string>0.3.0-beta.6</string>
   <key>LSRequiresIPhoneOS</key>
   <true/>
   <key>MinimumOSVersion</key>
   <string>18.0</string>
+  <key>UILaunchScreen</key>
+  <dict/>
+  <key>UISupportedInterfaceOrientations</key>
+  <array>
+    <string>UIInterfaceOrientationPortrait</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string>
+    <string>UIInterfaceOrientationLandscapeRight</string>
+  </array>
   <key>LSSupportsOpeningDocumentsInPlace</key>
   <true/>
   <key>UIFileSharingEnabled</key>
@@ -48,6 +58,14 @@
         <string>totaldrop</string>
       </array>
     </dict>
+  </array>
+  <key>NSCameraUsageDescription</key>
+  <string>TotalDrop uses the camera only when you scan a transfer QR code.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>TotalDrop connects directly to nearby devices on your local network so encrypted transfers stay fast and private.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_totaldrop._udp</string>
   </array>
 </dict>
 </plist>

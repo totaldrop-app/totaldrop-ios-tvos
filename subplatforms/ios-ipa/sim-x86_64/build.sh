@@ -29,8 +29,41 @@ if [ "${1:-}" = "--package-staged" ]; then
   trap 'rm -rf "$stage_root"' EXIT
   cp -R "$STAGE_IN/." "$stage_root/" 2>/dev/null || true
   printf 'unit=%s\narch=%s\nformat=%s\ntarget=%s\n' "apple-mobile-ios-ipa-sim-x86_64" "sim-x86_64" "ios-ipa" "x86_64-apple-ios" >"$stage_root/BUILD_METADATA.txt"
-  tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-1760000000}" --owner=0 --group=0 --numeric-owner -cf - -C "$stage_root" . | gzip -n >"$OUT_DIR/TotalDrop-iOS-Sim-0.3.0-beta.6-x86_64.tar.gz"
-  (cd "$OUT_DIR" && sha256sum "TotalDrop-iOS-Sim-0.3.0-beta.6-x86_64.tar.gz" >SHA256SUMS)
+  python3 - "$stage_root" "$OUT_DIR/TotalDrop-iOS-Sim-0.3.0-beta.6-x86_64.tar.gz" "${SOURCE_DATE_EPOCH:-1760000000}" <<'PY'
+import gzip
+import io
+import sys
+import tarfile
+from pathlib import Path
+
+stage_root = Path(sys.argv[1]).resolve()
+out_tgz = Path(sys.argv[2]).resolve()
+epoch = int(sys.argv[3])
+
+files = sorted(p for p in stage_root.rglob("*") if p.is_file() and not p.is_symlink())
+with out_tgz.open("wb") as raw_fh:
+    with gzip.GzipFile(filename="", mode="wb", fileobj=raw_fh, compresslevel=9, mtime=0) as gz_fh:
+        with tarfile.open(fileobj=gz_fh, mode="w", format=tarfile.PAX_FORMAT) as tf:
+            for fpath in files:
+                data = fpath.read_bytes()
+                ti = tarfile.TarInfo(name=fpath.relative_to(stage_root).as_posix())
+                ti.size = len(data)
+                ti.mtime = epoch
+                ti.uid = 0
+                ti.gid = 0
+                ti.uname = ""
+                ti.gname = ""
+                ti.mode = fpath.stat().st_mode & 0o777
+                tf.addfile(ti, io.BytesIO(data))
+PY
+  (
+    cd "$OUT_DIR"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum "TotalDrop-iOS-Sim-0.3.0-beta.6-x86_64.tar.gz" >SHA256SUMS
+    else
+      shasum -a 256 "TotalDrop-iOS-Sim-0.3.0-beta.6-x86_64.tar.gz" >SHA256SUMS
+    fi
+  )
   echo "packaged apple-mobile-ios-ipa-sim-x86_64 -> $OUT_DIR/TotalDrop-iOS-Sim-0.3.0-beta.6-x86_64.tar.gz"
   exit 0
 fi

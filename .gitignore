@@ -3,6 +3,7 @@
 /**/.build
 /**/.swiftpm
 /DerivedData
+ui-swiftui-ios/TotalDropIOS.xcodeproj/
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
 *.swp

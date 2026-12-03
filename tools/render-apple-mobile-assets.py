@@ -28,6 +28,14 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 IOS_ICON_PATH = REPO_ROOT / "ui-swiftui-ios" / "Resources" / "AppIcon-1024.png"
+IOS_XCASSETS_ICON_PATH = (
+    REPO_ROOT
+    / "ui-swiftui-ios"
+    / "Resources"
+    / "Assets.xcassets"
+    / "AppIcon.appiconset"
+    / "AppIcon-1024.png"
+)
 TVOS_ICON_PATH = REPO_ROOT / "ui-swiftui-tvos" / "Resources" / "AppIcon-tvOS-1280x768.png"
 
 # Canonical Kose SVG mark geometry (112x112 viewBox) and brand palette (ADR 0012).
@@ -184,6 +192,7 @@ def verify_opaque_rgb_png(data: bytes, expected_w: int, expected_h: int, label: 
 
 ASSETS: tuple[tuple[Path, int, int, float], ...] = (
     (IOS_ICON_PATH, 1024, 1024, 0.64),
+    (IOS_XCASSETS_ICON_PATH, 1024, 1024, 0.64),
     (TVOS_ICON_PATH, 1280, 768, 0.56),
 )
 

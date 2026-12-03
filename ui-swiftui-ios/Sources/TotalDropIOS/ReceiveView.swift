@@ -1,16 +1,23 @@
 // SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import PhotosUI
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
 #endif
 
-/// Native iOS/iPadOS SwiftUI Receive screen with VoiceOver labels and Dynamic Type
-/// layout scaling up to `.accessibility5`.
+/// Native iPhone SwiftUI Receive screen with full 35-language localization,
+/// BIP-39 word suggestions, camera & photo QR scanning, VoiceOver labels,
+/// Dynamic Type up to `.accessibility5`, and reduced-motion-aware Köşe mark.
 public struct ReceiveView: View {
     @Bindable var model: IOSAppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    @State private var showingQRScanner = false
+    @State private var selectedQRPhotoItem: PhotosPickerItem?
+    @State private var copiedReceivedText = false
+    @State private var showingStopConfirm = false
 
     public init(model: IOSAppModel) {
         self.model = model
@@ -27,27 +34,55 @@ public struct ReceiveView: View {
                 case .connecting(let code):
                     connectingSection(code: code)
                 case .incomingOffer(
-                    let files,
-                    let totalBytes,
-                    let formattedSize,
+                    _,
+                    _,
+                    _,
                     let isText,
+                    let headline,
+                    let summaryLine,
                     let words,
                     let names,
+                    let moreNamesLine,
                     let hasHiddenControls
                 ):
                     offerSection(
-                        files: files,
-                        totalBytes: totalBytes,
-                        formattedSize: formattedSize,
                         isText: isText,
+                        headline: headline,
+                        summaryLine: summaryLine,
                         words: words,
                         names: names,
+                        moreNamesLine: moreNamesLine,
                         hasHiddenControls: hasHiddenControls
                     )
-                case .transferring(let isSending, let percent, let summary, let words) where !isSending:
-                    receivingProgressSection(percent: percent, summary: summary, words: words)
-                case .finished(let message, let receivedText):
-                    finishedSection(message: message, receivedText: receivedText)
+                case .transferring(let isSending, let percent, let percentText, let summary, let words)
+                    where !isSending:
+                    receivingProgressSection(
+                        percent: percent,
+                        percentText: percentText,
+                        summary: summary,
+                        words: words
+                    )
+                case .finished(
+                    let isSending,
+                    let isText,
+                    let headline,
+                    let message,
+                    let rawText,
+                    let sanitizedText,
+                    let textShortened,
+                    let textHadHiddenControls,
+                    let savedPaths
+                ) where !isSending:
+                    finishedSection(
+                        isText: isText,
+                        headline: headline,
+                        message: message,
+                        rawText: rawText,
+                        sanitizedText: sanitizedText,
+                        textShortened: textShortened,
+                        textHadHiddenControls: textHadHiddenControls,
+                        savedPaths: savedPaths
+                    )
                 case .failed(let headline, let cause, let detail):
                     failedSection(headline: headline, cause: cause, detail: detail)
                 default:
@@ -56,25 +91,98 @@ public struct ReceiveView: View {
             }
             .padding()
         }
-        .navigationTitle("Receive files")
+        .navigationTitle(model.l10n("receiveTitle"))
+        .sheet(isPresented: $showingQRScanner) {
+            QRCodeScannerSheet(
+                title: model.l10n("receiveTitle"),
+                cancelTitle: model.l10n("cancel"),
+                hintText: model.l10n("sendQrHint"),
+                unavailableText: model.l10n("receiveCodeHelp"),
+                onScanned: { payload in
+                    showingQRScanner = false
+                    if model.applyScannedQRPayload(payload) {
+                        model.connectToSender()
+                    }
+                },
+                onDismiss: {
+                    showingQRScanner = false
+                }
+            )
+        }
+        .onChange(of: selectedQRPhotoItem) { _, newItem in
+            guard let newItem else { return }
+            selectedQRPhotoItem = nil
+            Task { @MainActor in
+                guard let data = try? await newItem.loadTransferable(type: Data.self),
+                      let payload = QRImageDecoder.decodeQRCode(from: data)
+                else {
+                    model.bannerMessage = model.l10n("receiveQrNotFound")
+                    return
+                }
+                if model.applyScannedQRPayload(payload) {
+                    model.connectToSender()
+                }
+            }
+        }
+        .confirmationDialog(
+            model.l10n("cancelTransferTitle"),
+            isPresented: $showingStopConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(model.l10n("stop"), role: .destructive) {
+                model.stopTransfer()
+            }
+            Button(model.l10n("keepGoing"), role: .cancel) {}
+        } message: {
+            Text(model.l10n("cancelTransferBody"))
+        }
     }
 
     private var codeInputSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Ask the sender for their code.")
+        let suggestionResult = model.codeSuggestions(for: model.receiveCodeInput, maxResults: 6)
+        let suggestions = suggestionResult?.suggestions ?? []
+        let completedPrefix = suggestionResult?.completedPrefix ?? ""
+
+        return VStack(alignment: .leading, spacing: 16) {
+            Text(model.l10n("receiveCodeHelp"))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            TextField("7-harbor-rocket", text: $model.receiveCodeInput)
+            TextField(model.l10n("receiveCodeHint"), text: $model.receiveCodeInput)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.system(.body, design: .monospaced))
+                .environment(\.layoutDirection, .leftToRight)
                 .padding(12)
                 .frame(minHeight: minTapHeight)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityLabel("Transfer code")
-                .accessibilityHint("Starts with a number followed by two or three words")
+                .accessibilityLabel(model.l10n("receiveCodeLabel"))
+                .accessibilityHint(model.l10n("receiveCodeHelp"))
+
+            if !suggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(model.l10n("codeSuggestions"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(suggestions, id: \.self) { word in
+                                Button {
+                                    model.receiveCodeInput = "\(completedPrefix)\(word)"
+                                } label: {
+                                    Text(word)
+                                        .font(.callout.monospaced())
+                                        .environment(\.layoutDirection, .leftToRight)
+                                        .padding(.horizontal, 12)
+                                        .frame(minHeight: minTapHeight)
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
+            }
 
             AdaptiveAccessibilityStack(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
                 Button {
@@ -84,37 +192,68 @@ public struct ReceiveView: View {
                     }
                     #endif
                 } label: {
-                    Label("Paste", systemImage: "doc.on.clipboard")
+                    Label(model.l10n("receivePaste"), systemImage: "doc.on.clipboard")
                         .frame(maxWidth: .infinity, minHeight: minTapHeight)
                 }
                 .buttonStyle(.bordered)
 
                 Button {
+                    copiedReceivedText = false
                     model.connectToSender()
                 } label: {
-                    Text("Connect")
+                    Text(model.l10n("receiveConnect"))
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: minTapHeight)
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(model.receiveCodeInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+
+            let fromImageLabel = model.l10n("receiveFromImage")
+            let tapHeight = minTapHeight
+            AdaptiveAccessibilityStack(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
+                Button {
+                    showingQRScanner = true
+                } label: {
+                    Label(model.l10n("sendQrHint"), systemImage: "qrcode.viewfinder")
+                        .frame(maxWidth: .infinity, minHeight: tapHeight)
+                }
+                .buttonStyle(.bordered)
+
+                PhotosPicker(
+                    selection: $selectedQRPhotoItem,
+                    matching: .images
+                ) {
+                    Label(fromImageLabel, systemImage: "photo.badge.magnifyingglass")
+                        .frame(maxWidth: .infinity, minHeight: tapHeight)
+                }
+                .buttonStyle(.bordered)
+            }
+
+            Text(model.l10n("sameNetworkNote"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(18)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func connectingSection(code: String) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ProgressView("Connecting securely…")
+        let spoken = IOSAppModel.spokenVoiceOverCode(code)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                KoseMarkView(size: 40, isSpinning: true)
+                Text(model.l10n("receiveConnecting"))
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(code)
-                .font(.footnote.monospaced())
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Connecting with code \(IOSAppModel.spokenVoiceOverCode(code))")
+                .font(.system(.title3, design: .monospaced))
+                .environment(\.layoutDirection, .leftToRight)
+                .accessibilityLabel("\(model.l10n("receiveCodeLabel")): \(spoken)")
             Button(role: .destructive) {
                 model.stopTransfer()
             } label: {
-                Text("Cancel")
+                Text(model.l10n("cancel"))
                     .frame(maxWidth: .infinity, minHeight: minTapHeight)
             }
             .buttonStyle(.bordered)
@@ -124,27 +263,29 @@ public struct ReceiveView: View {
     }
 
     private func offerSection(
-        files: Int,
-        totalBytes: UInt64,
-        formattedSize: String,
         isText: Bool,
+        headline: String,
+        summaryLine: String,
         words: [String],
         names: [String],
+        moreNamesLine: String?,
         hasHiddenControls: Bool
     ) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(isText ? "Incoming text" : "Incoming files")
+            Text(headline.isEmpty ? (isText ? model.l10n("receiveOfferText") : model.l10n("receiveOffer")) : headline)
                 .font(.title3.weight(.semibold))
-            let sizeText = formattedSize.isEmpty
-                ? ByteCountFormatter.string(fromByteCount: Int64(clamping: totalBytes), countStyle: .file)
-                : formattedSize
-            Text(isText ? sizeText : "\(files) file(s) · \(sizeText)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !summaryLine.isEmpty {
+                Text(summaryLine)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if hasHiddenControls {
                 Label(
-                    "Hidden formatting characters were revealed in filenames.",
+                    model.l10n("receiveTextHidden"),
                     systemImage: "exclamationmark.shield.fill"
                 )
                 .font(.footnote)
@@ -153,14 +294,15 @@ public struct ReceiveView: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Verification words")
+                Text(model.l10n("verificationTitle"))
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Text(words.joined(separator: " · "))
                     .font(.headline.monospaced())
+                    .environment(\.layoutDirection, .leftToRight)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("Verification words: \(words.joined(separator: ", "))")
-                Text("The other person sees the same four words. If they differ, stop.")
+                    .accessibilityLabel("\(model.l10n("verificationTitle")): \(words.joined(separator: ", "))")
+                Text(model.l10n("verificationHint"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -174,11 +316,18 @@ public struct ReceiveView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if let moreNamesLine, !moreNamesLine.isEmpty {
+                Text(moreNamesLine)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             AdaptiveAccessibilityStack(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
                 Button(role: .destructive) {
                     model.declineOffer()
                 } label: {
-                    Text("Decline")
+                    Text(model.l10n("receiveDecline"))
                         .frame(maxWidth: .infinity, minHeight: minTapHeight)
                 }
                 .buttonStyle(.bordered)
@@ -186,7 +335,7 @@ public struct ReceiveView: View {
                 Button {
                     model.acceptOffer()
                 } label: {
-                    Text("Accept")
+                    Text(model.l10n("receiveAccept"))
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: minTapHeight)
                 }
@@ -197,23 +346,35 @@ public struct ReceiveView: View {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func receivingProgressSection(percent: Int, summary: String, words: [String]) -> some View {
+    private func receivingProgressSection(
+        percent: Int,
+        percentText: String,
+        summary: String,
+        words: [String]
+    ) -> some View {
         VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                KoseMarkView(size: 40, isSpinning: true)
+                Text(model.l10n("receiveReceiving"))
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !words.isEmpty {
                 Text(words.joined(separator: " · "))
                     .font(.subheadline.monospaced())
-                    .accessibilityLabel("Verification words: \(words.joined(separator: ", "))")
+                    .environment(\.layoutDirection, .leftToRight)
+                    .accessibilityLabel("\(model.l10n("verificationTitle")): \(words.joined(separator: ", "))")
             }
             ProgressView(value: Double(percent), total: 100.0) {
-                Text("Receiving (\(percent)%)")
+                Text("\(model.l10n("receiveReceiving")) (\(percentText))")
             } currentValueLabel: {
                 Text(summary)
                     .font(.footnote.monospacedDigit())
             }
             Button(role: .destructive) {
-                model.stopTransfer()
+                showingStopConfirm = true
             } label: {
-                Text("Stop")
+                Text(model.l10n("stop"))
                     .frame(maxWidth: .infinity, minHeight: minTapHeight)
             }
             .buttonStyle(.bordered)
@@ -222,26 +383,82 @@ public struct ReceiveView: View {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func finishedSection(message: String, receivedText: String?) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Received and verified", systemImage: "checkmark.seal.fill")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.green)
-            Text(message)
-                .fixedSize(horizontal: false, vertical: true)
-            if let receivedText, !receivedText.isEmpty {
-                Text(receivedText)
+    private func finishedSection(
+        isText: Bool,
+        headline: String,
+        message: String,
+        rawText: String?,
+        sanitizedText: String?,
+        textShortened: Bool,
+        textHadHiddenControls: Bool,
+        savedPaths: [String]
+    ) -> some View {
+        let savedURLs = savedPaths
+            .map { URL(fileURLWithPath: $0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                KoseMarkView(size: 44, isDone: true)
+                Text(headline)
+                    .font(.title3.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !message.isEmpty {
+                Text(message)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if isText, let display = sanitizedText, !display.isEmpty {
+                if textHadHiddenControls {
+                    Label(model.l10n("receiveTextHidden"), systemImage: "exclamationmark.shield.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if textShortened {
+                    Text(model.l10n("receiveTextShortened"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(display)
                     .font(.body.monospaced())
                     .textSelection(.enabled)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+
+                Button {
+                    #if canImport(UIKit)
+                    UIPasteboard.general.string = rawText ?? display
+                    #endif
+                    copiedReceivedText = true
+                } label: {
+                    Label(
+                        copiedReceivedText ? model.l10n("textCopied") : model.l10n("copyText"),
+                        systemImage: copiedReceivedText ? "checkmark" : "doc.on.doc"
+                    )
+                    .frame(maxWidth: .infinity, minHeight: minTapHeight)
+                }
+                .buttonStyle(.bordered)
             }
+
+            if !isText && !savedURLs.isEmpty {
+                ShareLink(items: savedURLs) {
+                    Label(model.l10n("sendShare"), systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity, minHeight: minTapHeight)
+                }
+                .buttonStyle(.bordered)
+            }
+
             Button {
+                copiedReceivedText = false
                 model.receiveCodeInput = ""
                 model.phase = .idle
             } label: {
-                Text("Done")
+                Text(model.l10n("done"))
                     .frame(maxWidth: .infinity, minHeight: minTapHeight)
             }
             .buttonStyle(.borderedProminent)
@@ -255,19 +472,27 @@ public struct ReceiveView: View {
             Label(headline, systemImage: "exclamationmark.triangle.fill")
                 .font(.headline)
                 .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
             if let cause {
                 Text(cause)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            DisclosureGroup("Details") {
-                Text(detail)
-                    .font(.caption.monospaced())
-                    .fixedSize(horizontal: false, vertical: true)
+            DisclosureGroup(model.l10n("moreInfo")) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(model.l10n("technicalDetail"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(detail)
+                        .font(.caption.monospaced())
+                        .environment(\.layoutDirection, .leftToRight)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Button {
                 model.phase = .idle
             } label: {
-                Text("Try again")
+                Text(model.l10n("tryAgain"))
                     .frame(maxWidth: .infinity, minHeight: minTapHeight)
             }
             .buttonStyle(.borderedProminent)

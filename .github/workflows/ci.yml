@@ -63,6 +63,16 @@ jobs:
         run: python3 tools/render-apple-mobile-assets.py --check
       - name: Self-test XCFramework verifier
         run: python3 tools/verify-xcframework.py --self-test
+      - name: Self-test iOS IPA verifier
+        run: python3 tools/verify-ipa-artifact.py --self-test
+      - name: Verify 35-language App Store Connect listings
+        run: python3 tools/generate-appstore-listings.py --check
+      - name: Audit iOS M2 35-language UI parity, Kose mark & C ABI symbol alignment
+        run: python3 tools/check-ios-m2-ui.py
+      - name: Audit iOS M3 system integration, Share Extension & PrivacyInfo.xcprivacy
+        run: python3 tools/check-ios-m3-system.py
+      - name: Audit iOS M5 security boundaries, anti-production probing & E2E coverage
+        run: python3 tools/check-ios-m5-hardening.py
       - name: Verify 35-locale Localizable.xcstrings parity (iOS & tvOS)
         run: >-
           python3 -c 'import json;
@@ -70,7 +80,7 @@ jobs:
           assert len(json.load(open("ui-swiftui-tvos/Resources/Localizable.xcstrings"))["strings"]["verificationTitle"]["localizations"]) == 35'
       - name: Validate packaging shell script syntax & 6 subplatform units
         run: |
-          for script in target-*/*.sh; do
+          for script in target-*/*.sh tools/build-ios-app.sh; do
             bash -n "$script"
           done
           python3 tools/verify-subplatforms.py
@@ -176,6 +186,15 @@ jobs:
               CODE_SIGNING_ALLOWED=NO \
               OTHER_LDFLAGS="\$(inherited) -L${ROOT_DIR}/target/${SIM_RUST_TARGET}/release -ltotaldrop_apple_mobile_ffi -framework Security -framework SystemConfiguration -framework CoreFoundation"
           )
+      - name: Assemble & verify account-free XcodeGen iOS .app + ShareExtension.appex + deterministic .ipa
+        run: |
+          ./tools/build-ios-app.sh --device-unsigned \
+            --output-ipa dist/TotalDrop-iOS-0.3.0-beta.6-arm64-unsigned.ipa
+          python3 tools/verify-ipa-artifact.py \
+            --ipa dist/TotalDrop-iOS-0.3.0-beta.6-arm64-unsigned.ipa \
+            --expected-short-version 0.3.0 \
+            --expected-build-number 6 \
+            --require-compiled-assets
 
   deny:
     name: Dependencies (cargo-deny)

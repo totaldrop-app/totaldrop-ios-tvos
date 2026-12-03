@@ -29,8 +29,37 @@ if [ "${1:-}" = "--package-staged" ]; then
   trap 'rm -rf "$stage_root"' EXIT
   cp -R "$STAGE_IN/." "$stage_root/" 2>/dev/null || true
   printf 'unit=%s\narch=%s\nformat=%s\ntarget=%s\n' "apple-mobile-ios-ipa-arm64" "arm64" "ios-ipa" "aarch64-apple-ios" >"$stage_root/BUILD_METADATA.txt"
-  tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-1760000000}" --owner=0 --group=0 --numeric-owner -cf - -C "$stage_root" . | gzip -n >"$OUT_DIR/TotalDrop-iOS-0.3.0-beta.6-arm64.ipa"
-  (cd "$OUT_DIR" && sha256sum "TotalDrop-iOS-0.3.0-beta.6-arm64.ipa" >SHA256SUMS)
+  python3 - "$stage_root" "$OUT_DIR/TotalDrop-iOS-0.3.0-beta.6-arm64.ipa" "${SOURCE_DATE_EPOCH:-1760000000}" <<'PY'
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+stage_root = Path(sys.argv[1]).resolve()
+out_ipa = Path(sys.argv[2]).resolve()
+epoch = int(sys.argv[3])
+dt = time.gmtime(epoch)[:6]
+if dt[0] < 1980:
+    dt = (1980, 1, 1, 0, 0, 0)
+
+files = sorted(p for p in stage_root.rglob("*") if p.is_file() and not p.is_symlink())
+with zipfile.ZipFile(out_ipa, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    for fpath in files:
+        rel = fpath.relative_to(stage_root).as_posix()
+        info = zipfile.ZipInfo(filename=rel, date_time=dt)
+        info.compress_type = zipfile.ZIP_DEFLATED
+        mode = fpath.stat().st_mode & 0o777
+        info.external_attr = (0o100000 | mode) << 16
+        zf.writestr(info, fpath.read_bytes())
+PY
+  (
+    cd "$OUT_DIR"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum "TotalDrop-iOS-0.3.0-beta.6-arm64.ipa" >SHA256SUMS
+    else
+      shasum -a 256 "TotalDrop-iOS-0.3.0-beta.6-arm64.ipa" >SHA256SUMS
+    fi
+  )
   echo "packaged apple-mobile-ios-ipa-arm64 -> $OUT_DIR/TotalDrop-iOS-0.3.0-beta.6-arm64.ipa"
   exit 0
 fi

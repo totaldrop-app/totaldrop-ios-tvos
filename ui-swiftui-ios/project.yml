@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Declarative XcodeGen project specification for TotalDrop on iOS (iPhone)
+# assembling runnable `TotalDropIOS.app` + embedded `ShareExtension.appex`
+# linked against `dist/TotalDropAppleMobileFFI.xcframework` (ADR 0009, ADR 0020).
+
+name: TotalDropIOS
+options:
+  bundleIdPrefix: app.totaldrop
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  defaultConfig: Release
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "6"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    GENERATE_INFOPLIST_FILE: NO
+    DEAD_CODE_STRIPPING: YES
+    TOTALDROP_APP_PROVISIONING_PROFILE: ""
+    TOTALDROP_EXT_PROVISIONING_PROFILE: ""
+
+targets:
+  TotalDropIOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Sources/TotalDropIOS
+      - path: Resources/Localizable.xcstrings
+      - path: Resources/Assets.xcassets
+      - path: ../target-ios-arm64/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: TotalDropIOS
+        PRODUCT_BUNDLE_IDENTIFIER: app.totaldrop.ios
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "TOTALDROP_APP_ENTRY"
+        SKIP_INSTALL: NO
+        INFOPLIST_FILE: ../target-ios-arm64/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ../target-ios-arm64/entitlements.plist
+        PROVISIONING_PROFILE_SPECIFIER: "$(TOTALDROP_APP_PROVISIONING_PROFILE)"
+    dependencies:
+      - framework: ../dist/TotalDropAppleMobileFFI.xcframework
+        embed: false
+      - target: ShareExtension
+        embed: true
+      - sdk: SwiftUI.framework
+      - sdk: UIKit.framework
+      - sdk: BackgroundTasks.framework
+      - sdk: CoreImage.framework
+      - sdk: UniformTypeIdentifiers.framework
+      - sdk: PhotosUI.framework
+      - sdk: AVFoundation.framework
+      - sdk: UserNotifications.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: CoreFoundation.framework
+
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Sources/ShareExtension
+      - path: Resources/Localizable.xcstrings
+      - path: ../target-ios-arm64/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: ShareExtension
+        PRODUCT_BUNDLE_IDENTIFIER: app.totaldrop.ios.share
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        INFOPLIST_FILE: ../target-ios-arm64/ShareExtension-Info.plist
+        CODE_SIGN_ENTITLEMENTS: ../target-ios-arm64/ShareExtension-entitlements.plist
+        PROVISIONING_PROFILE_SPECIFIER: "$(TOTALDROP_EXT_PROVISIONING_PROFILE)"
+    dependencies:
+      - sdk: SwiftUI.framework
+      - sdk: UIKit.framework
+      - sdk: UniformTypeIdentifiers.framework
+
+schemes:
+  TotalDropIOS:
+    build:
+      targets:
+        TotalDropIOS: all
+        ShareExtension: all
+    archive:
+      config: Release

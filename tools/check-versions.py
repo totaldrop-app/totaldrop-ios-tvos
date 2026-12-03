@@ -28,11 +28,13 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 EXPECTED_APP_VERSION = "0.3.0-beta.6"
+EXPECTED_APPLE_SHORT_VERSION = "0.3.0"
 EXPECTED_BUILD_NUMBER = "6"
 EXPECTED_CORE_VERSION = "0.2.0-beta.5"
 EXPECTED_MACOS_RUNNER = "macos-15"
 EXPECTED_UPLOAD_ARTIFACT_PIN = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 EXPECTED_ATTEST_PIN = "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"
+NUMERIC_SHORT_VER_RE = re.compile(r"^\d+(\.\d+){0,2}$")
 
 
 def fail(msg: str) -> None:
@@ -101,22 +103,63 @@ def main() -> int:
     if tvos_hdr.read_bytes() != rust_hdr_bytes:
         fail("totaldrop_apple_mobile_ffi.h drifted between Rust FFI crate and ui-swiftui-tvos")
 
-    # 3. Info.plist versions (CFBundleShortVersionString vs strictly numeric CFBundleVersion)
-    for plist_rel in ("target-ios-arm64/Info.plist", "target-tvos-arm64/Info.plist"):
+    # 3. Info.plist versions:
+    #    - iOS host app + ShareExtension enforce App Store Connect numeric
+    #      CFBundleShortVersionString (ITMS-90060) + SemVer TotalDropDisplayVersion.
+    for plist_rel in ("target-ios-arm64/Info.plist", "target-ios-arm64/ShareExtension-Info.plist"):
         plist_path = REPO_ROOT / plist_rel
         if not plist_path.is_file():
             fail(f"missing {plist_rel}")
         with plist_path.open("rb") as fh:
             plist_data = plistlib.load(fh)
         short_ver = str(plist_data.get("CFBundleShortVersionString", ""))
+        display_ver = str(plist_data.get("TotalDropDisplayVersion", ""))
         bundle_ver = str(plist_data.get("CFBundleVersion", ""))
-        if short_ver != EXPECTED_APP_VERSION:
-            fail(f"{plist_rel}: CFBundleShortVersionString {short_ver!r} != {EXPECTED_APP_VERSION!r}")
+        if short_ver != EXPECTED_APPLE_SHORT_VERSION or not NUMERIC_SHORT_VER_RE.match(short_ver):
+            fail(
+                f"{plist_rel}: CFBundleShortVersionString {short_ver!r} must equal strictly numeric "
+                f"{EXPECTED_APPLE_SHORT_VERSION!r} for App Store Connect"
+            )
+        if display_ver != EXPECTED_APP_VERSION:
+            fail(
+                f"{plist_rel}: TotalDropDisplayVersion {display_ver!r} != {EXPECTED_APP_VERSION!r}"
+            )
         if bundle_ver != EXPECTED_BUILD_NUMBER or not bundle_ver.isdigit():
             fail(
                 f"{plist_rel}: CFBundleVersion {bundle_ver!r} must equal strictly numeric "
                 f"{EXPECTED_BUILD_NUMBER!r}"
             )
+
+    #    - tvOS Info.plist stays aligned on CFBundleVersion while accepting either SemVer or numeric short version.
+    tvos_plist = REPO_ROOT / "target-tvos-arm64/Info.plist"
+    if not tvos_plist.is_file():
+        fail("missing target-tvos-arm64/Info.plist")
+    with tvos_plist.open("rb") as fh:
+        tvos_data = plistlib.load(fh)
+    tvos_short = str(tvos_data.get("CFBundleShortVersionString", ""))
+    tvos_bundle = str(tvos_data.get("CFBundleVersion", ""))
+    if tvos_short not in (EXPECTED_APP_VERSION, EXPECTED_APPLE_SHORT_VERSION):
+        fail(
+            f"target-tvos-arm64/Info.plist: CFBundleShortVersionString {tvos_short!r} "
+            f"not in ({EXPECTED_APP_VERSION!r}, {EXPECTED_APPLE_SHORT_VERSION!r})"
+        )
+    if tvos_bundle != EXPECTED_BUILD_NUMBER or not tvos_bundle.isdigit():
+        fail(
+            f"target-tvos-arm64/Info.plist: CFBundleVersion {tvos_bundle!r} must equal strictly numeric "
+            f"{EXPECTED_BUILD_NUMBER!r}"
+        )
+
+    # 3b. XcodeGen iOS spec version alignment
+    check_contains(
+        "ui-swiftui-ios/project.yml",
+        f'MARKETING_VERSION: "{EXPECTED_APPLE_SHORT_VERSION}"',
+        "XcodeGen MARKETING_VERSION",
+    )
+    check_contains(
+        "ui-swiftui-ios/project.yml",
+        f'CURRENT_PROJECT_VERSION: "{EXPECTED_BUILD_NUMBER}"',
+        "XcodeGen CURRENT_PROJECT_VERSION",
+    )
 
     # 4. Target build & XCFramework scripts reference totaldrop-apple-mobile-ffi
     for script_rel in (
@@ -154,17 +197,40 @@ def main() -> int:
         if "macos-latest" in wf_text:
             fail(f"{wf_rel}: unpinned macos-latest violates ADR 0009")
 
-    # 6. Main CI workflow pinned to macos-15 (ADR 0009)
-    ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    if "macos-latest" in ci_text:
-        fail(".github/workflows/ci.yml: unpinned macos-latest violates ADR 0009")
-    if EXPECTED_MACOS_RUNNER not in ci_text:
-        fail(f".github/workflows/ci.yml: missing pinned {EXPECTED_MACOS_RUNNER} runner")
+    # 6. Main CI & iOS release workflows pinned to macos-15 (ADR 0009)
+    for wf_rel in (".github/workflows/ci.yml", ".github/workflows/ios-release.yml"):
+        wf_text = (REPO_ROOT / wf_rel).read_text(encoding="utf-8")
+        if "macos-latest" in wf_text:
+            fail(f"{wf_rel}: unpinned macos-latest violates ADR 0009")
+        if EXPECTED_MACOS_RUNNER not in wf_text:
+            fail(f"{wf_rel}: missing pinned {EXPECTED_MACOS_RUNNER} runner")
+
+    check_contains(
+        ".github/workflows/ios-release.yml",
+        EXPECTED_APP_VERSION,
+        f"release APP_VERSION {EXPECTED_APP_VERSION}",
+    )
+    check_contains(
+        ".github/workflows/ios-release.yml",
+        EXPECTED_APPLE_SHORT_VERSION,
+        f"release APPLE_SHORT_VERSION {EXPECTED_APPLE_SHORT_VERSION}",
+    )
+    check_contains(
+        ".github/workflows/ios-release.yml",
+        EXPECTED_UPLOAD_ARTIFACT_PIN,
+        "Node 24 upload-artifact v7.0.2 pin",
+    )
+    check_contains(
+        ".github/workflows/ios-release.yml",
+        EXPECTED_ATTEST_PIN,
+        "Node 24 attest-build-provenance v4.2.2 pin",
+    )
 
     print(
         f"ios-tvos versions & parity OK: app={EXPECTED_APP_VERSION} "
-        f"(CFBundleVersion={EXPECTED_BUILD_NUMBER}), core={EXPECTED_CORE_VERSION}, "
-        f"runner={EXPECTED_MACOS_RUNNER}, 3-way header parity=exact, 6 subplatform units aligned."
+        f"(iOS CFBundleShortVersionString={EXPECTED_APPLE_SHORT_VERSION}, "
+        f"CFBundleVersion={EXPECTED_BUILD_NUMBER}), core={EXPECTED_CORE_VERSION}, "
+        f"runner={EXPECTED_MACOS_RUNNER}, 3-way header parity=exact, 6 subplatform units + ios-release aligned."
     )
     return 0
 

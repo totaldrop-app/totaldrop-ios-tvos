@@ -25,5 +25,12 @@ ART_DIR="${1:?usage: verify.sh [--check-recipe | <artifact-dir>]}"
 [ -f "$ART_DIR/TotalDrop-iOS-Sim-0.3.0-beta.6-x86_64.tar.gz" ] || { echo "missing artifact $ART_DIR/TotalDrop-iOS-Sim-0.3.0-beta.6-x86_64.tar.gz" >&2; exit 1; }
 [ -s "$ART_DIR/TotalDrop-iOS-Sim-0.3.0-beta.6-x86_64.tar.gz" ] || { echo "empty artifact $ART_DIR/TotalDrop-iOS-Sim-0.3.0-beta.6-x86_64.tar.gz" >&2; exit 1; }
 [ -f "$ART_DIR/SHA256SUMS" ] || { echo "missing $ART_DIR/SHA256SUMS" >&2; exit 1; }
-(cd "$ART_DIR" && sha256sum -c SHA256SUMS)
+(
+  cd "$ART_DIR"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum -c SHA256SUMS
+  else
+    shasum -a 256 -c SHA256SUMS
+  fi
+)
 echo "artifact verified: $ART_DIR/TotalDrop-iOS-Sim-0.3.0-beta.6-x86_64.tar.gz"
