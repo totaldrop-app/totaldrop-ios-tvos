@@ -63,6 +63,10 @@ jobs:
         run: python3 tools/render-apple-mobile-assets.py --check
       - name: Self-test XCFramework verifier
         run: python3 tools/verify-xcframework.py --self-test
+      - name: Audit iOS M2 35-language UI parity, Kose mark & C ABI symbol alignment
+        run: python3 tools/check-ios-m2-ui.py
+      - name: Audit iOS M3 system integration, Share Extension & PrivacyInfo.xcprivacy
+        run: python3 tools/check-ios-m3-system.py
       - name: Verify 35-locale Localizable.xcstrings parity (iOS & tvOS)
         run: >-
           python3 -c 'import json;

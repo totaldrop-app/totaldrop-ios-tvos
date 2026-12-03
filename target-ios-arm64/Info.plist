@@ -49,5 +49,13 @@
       </array>
     </dict>
   </array>
+  <key>NSCameraUsageDescription</key>
+  <string>TotalDrop uses the camera only when you scan a transfer QR code.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>TotalDrop connects directly to nearby devices on your local network so encrypted transfers stay fast and private.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_totaldrop._udp</string>
+  </array>
 </dict>
 </plist>
