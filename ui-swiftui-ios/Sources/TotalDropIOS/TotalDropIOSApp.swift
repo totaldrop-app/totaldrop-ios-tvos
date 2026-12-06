@@ -41,21 +41,30 @@ public enum IOSTransferPhase: Equatable, Sendable {
 public final class BackgroundTransferLifecycle {
     public static let taskIdentifier = "app.totaldrop.ios.transfer"
 
-    private var activeStopCallback: (@MainActor () -> Void)?
+    private static var registered = false
+    private static var currentHandler: (@MainActor () -> Void)?
+    #if os(iOS)
+    private static var activeTask: BGTask?
+    #endif
 
     public init() {}
 
     public func register(onSystemExpiration: @escaping @MainActor () -> Void) {
-        self.activeStopCallback = onSystemExpiration
+        Self.currentHandler = onSystemExpiration
         #if os(iOS)
+        guard !Self.registered else { return }
+        Self.registered = true
         BGTaskScheduler.shared.register(
             forTaskWithIdentifier: Self.taskIdentifier,
             using: nil
-        ) { [weak self] task in
-            task.expirationHandler = { [weak self] in
-                task.setTaskCompleted(success: false)
+        ) { task in
+            Task { @MainActor in
+                Self.activeTask = task
+            }
+            task.expirationHandler = {
                 Task { @MainActor in
-                    self?.activeStopCallback?()
+                    Self.currentHandler?()
+                    Self.finishActiveTask(success: false)
                 }
             }
         }
@@ -72,9 +81,25 @@ public final class BackgroundTransferLifecycle {
         _ = isSending
     }
 
+    public func finishActiveTask(success: Bool = true) {
+        Self.finishActiveTask(success: success)
+    }
+
+    private static func finishActiveTask(success: Bool) {
+        #if os(iOS)
+        if let task = activeTask {
+            activeTask = nil
+            task.setTaskCompleted(success: success)
+        }
+        #else
+        _ = success
+        #endif
+    }
+
     public func cancelPendingRequests() {
         #if os(iOS)
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.taskIdentifier)
+        Self.finishActiveTask(success: true)
         #endif
     }
 }
@@ -108,9 +133,292 @@ public final class IOSAppModel {
         }
     }
 
+    public nonisolated static let maxShareManifestBytes = 4 * 1024 * 1024
+    public nonisolated static let maxShareManifestEntries = 100_000
+    public nonisolated static let maxShareNoticeBytes = 4_096
+
+    /// Result of atomically consuming and validating `SharedInbox/manifest.json`.
+    public enum ShareManifestResult: Equatable, Sendable {
+        case missing
+        case valid(stagedURLs: [URL], sanitizedNotice: String?)
+        case rejected
+    }
+
+    private nonisolated static let windowsReservedNames: Set<String> = [
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ]
+
+    private nonisolated static let forbiddenFilenameScalars: Set<Unicode.Scalar> = [
+        "/", "\\", "\u{0000}", ":", "<", ">", "\"", "|", "?", "*",
+    ]
+
+    private nonisolated static func isBidiControlScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        return v == 0x061C
+            || v == 0x200E
+            || v == 0x200F
+            || (0x202A...0x202E).contains(v)
+            || (0x2066...0x2069).contains(v)
+    }
+
+    private nonisolated static func isHiddenOrControlScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        if v == 0x200C || v == 0x200D {
+            return false
+        }
+        if (0xFDD0...0xFDEF).contains(v) || (v & 0xFFFE) == 0xFFFE {
+            return true
+        }
+        switch scalar.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Reveals control, Bidi, format, separator, and noncharacter scalars as `<U+XXXX>`
+    /// matching `totaldrop_l10n::reveal_controls` before rendering untrusted strings.
+    public nonisolated static func sanitizeUntrustedText(_ raw: String) -> String {
+        var out = ""
+        out.reserveCapacity(raw.count)
+        for scalar in raw.unicodeScalars {
+            if isHiddenOrControlScalar(scalar) {
+                let hex = String(scalar.value, radix: 16, uppercase: true)
+                let padded = hex.count < 4 ? String(repeating: "0", count: 4 - hex.count) + hex : hex
+                out.append("<U+\(padded)>")
+            } else {
+                out.unicodeScalars.append(scalar)
+            }
+        }
+        return out
+    }
+
+    /// Validates a single filename or relative path segment against `totaldrop_proto::validate_path` rules.
+    public nonisolated static func isSafeSingleFilename(_ raw: String) -> Bool {
+        let seg = raw.precomposedStringWithCanonicalMapping
+        guard !seg.isEmpty, seg != ".", seg != "..", seg.utf8.count <= 255 else {
+            return false
+        }
+        if seg.hasSuffix(".") || seg.hasSuffix(" ") {
+            return false
+        }
+        for scalar in seg.unicodeScalars {
+            if forbiddenFilenameScalars.contains(scalar)
+                || isBidiControlScalar(scalar)
+                || isHiddenOrControlScalar(scalar)
+            {
+                return false
+            }
+        }
+        var trimmedStem = seg.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        while let lastScalar = trimmedStem.unicodeScalars.last, lastScalar.properties.isWhitespace {
+            trimmedStem.unicodeScalars.removeLast()
+        }
+        if windowsReservedNames.contains(trimmedStem.uppercased()) {
+            return false
+        }
+        return true
+    }
+
+    public nonisolated static let maxRelativePathBytes = 4_096
+
+    /// Verifies that `rawPath` is an absolute regular file strictly confined inside `confinedRoot`,
+    /// rejecting `..`/`.` traversal, NUL/control/Bidi segments, absolute escapes, and any symlink hop.
+    public nonisolated static func validateConfinedStagedPath(
+        _ rawPath: String,
+        within confinedRoot: URL,
+        fileManager: FileManager = .default
+    ) -> URL? {
+        guard !rawPath.isEmpty,
+              !rawPath.contains("\0"),
+              rawPath.hasPrefix("/")
+        else {
+            return nil
+        }
+
+        let rawParts = rawPath.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        if rawParts.contains("..") || rawParts.contains(".") {
+            return nil
+        }
+
+        let canonicalContainer = confinedRoot.resolvingSymlinksInPath().standardizedFileURL
+        guard let rootAttrs = try? fileManager.attributesOfItem(atPath: canonicalContainer.path),
+              (rootAttrs[.type] as? FileAttributeType) == .typeDirectory
+        else {
+            return nil
+        }
+
+        let rawRootPrefix = confinedRoot.path.hasSuffix("/") ? confinedRoot.path : confinedRoot.path + "/"
+        let canonicalRootPrefix = canonicalContainer.path.hasSuffix("/")
+            ? canonicalContainer.path
+            : canonicalContainer.path + "/"
+
+        let relativeSuffix: String
+        if rawPath.hasPrefix(canonicalRootPrefix) {
+            relativeSuffix = String(rawPath.dropFirst(canonicalRootPrefix.count))
+        } else if rawPath.hasPrefix(rawRootPrefix) {
+            relativeSuffix = String(rawPath.dropFirst(rawRootPrefix.count))
+        } else {
+            return nil
+        }
+
+        let relSegments = relativeSuffix.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !relSegments.isEmpty, relSegments.count <= 64 else {
+            return nil
+        }
+
+        var cursor = canonicalContainer
+        var totalRelBytes = 0
+        for (idx, segment) in relSegments.enumerated() {
+            guard isSafeSingleFilename(segment) else {
+                return nil
+            }
+            let normalizedSegment = segment.precomposedStringWithCanonicalMapping
+            totalRelBytes += normalizedSegment.utf8.count + (idx > 0 ? 1 : 0)
+            guard totalRelBytes <= maxRelativePathBytes else {
+                return nil
+            }
+            cursor = cursor.appendingPathComponent(segment, isDirectory: idx < relSegments.count - 1)
+            // `attributesOfItem(atPath:)` uses `lstat` and does not traverse symlinks.
+            guard let attrs = try? fileManager.attributesOfItem(atPath: cursor.path),
+                  let fileType = attrs[.type] as? FileAttributeType
+            else {
+                return nil
+            }
+            if fileType == .typeSymbolicLink {
+                return nil
+            }
+            if idx < relSegments.count - 1 {
+                guard fileType == .typeDirectory else { return nil }
+            } else {
+                guard fileType == .typeRegular else { return nil }
+            }
+        }
+
+        let resolved = cursor.resolvingSymlinksInPath().standardizedFileURL
+        guard resolved.path.hasPrefix(canonicalRootPrefix) else {
+            return nil
+        }
+        return resolved
+    }
+
+    /// Atomically claims, validates, and deletes `SharedInbox/manifest.json` inside `container`.
+    public nonisolated static func consumeShareExtensionManifest(
+        in container: URL,
+        fileManager: FileManager = .default
+    ) -> ShareManifestResult {
+        let inbox = container.appendingPathComponent("SharedInbox", isDirectory: true)
+        guard let inboxAttrs = try? fileManager.attributesOfItem(atPath: inbox.path),
+              (inboxAttrs[.type] as? FileAttributeType) == .typeDirectory
+        else {
+            return .missing
+        }
+
+        let manifestURL = inbox.appendingPathComponent("manifest.json", isDirectory: false)
+        guard let attrs = try? fileManager.attributesOfItem(atPath: manifestURL.path),
+              let fileType = attrs[.type] as? FileAttributeType
+        else {
+            return .missing
+        }
+
+        // Never follow symlinks for manifest.json; remove any suspicious node immediately.
+        if fileType == .typeSymbolicLink || fileType != .typeRegular {
+            try? fileManager.removeItem(at: manifestURL)
+            return .rejected
+        }
+
+        guard let reportedSize = (attrs[.size] as? NSNumber)?.uint64Value,
+              reportedSize <= UInt64(maxShareManifestBytes)
+        else {
+            try? fileManager.removeItem(at: manifestURL)
+            return .rejected
+        }
+
+        // Atomically rename to a unique sibling path before reading so concurrent
+        // foreground activations cannot double-consume or replay the manifest.
+        let claimedURL = inbox.appendingPathComponent(".manifest-consuming-\(UUID().uuidString).json", isDirectory: false)
+        do {
+            try fileManager.moveItem(at: manifestURL, to: claimedURL)
+        } catch {
+            return .missing
+        }
+        defer {
+            try? fileManager.removeItem(at: claimedURL)
+        }
+
+        guard let data = try? Data(contentsOf: claimedURL),
+              data.count <= maxShareManifestBytes,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let appGroup = json["appGroup"] as? String,
+              appGroup == Self.appGroupID,
+              let rawEntries = json["entries"] as? [[String: Any]],
+              rawEntries.count <= maxShareManifestEntries
+        else {
+            return .rejected
+        }
+
+        let rejectedBusy: Bool
+        if let rawBusy = json["rejectedBusy"] {
+            guard let boolBusy = rawBusy as? Bool else { return .rejected }
+            rejectedBusy = boolBusy
+        } else {
+            rejectedBusy = false
+        }
+        if rejectedBusy && !rawEntries.isEmpty {
+            return .rejected
+        }
+
+        var validatedURLs: [URL] = []
+        validatedURLs.reserveCapacity(rawEntries.count)
+        var seenCollisionKeys = Set<String>()
+
+        for entry in rawEntries {
+            guard let rawPath = entry["stagedPath"] as? String,
+                  let confinedURL = validateConfinedStagedPath(rawPath, within: inbox, fileManager: fileManager),
+                  confinedURL.lastPathComponent != "manifest.json",
+                  !confinedURL.lastPathComponent.hasPrefix(".manifest-consuming-")
+            else {
+                return .rejected
+            }
+            let declaredName = (entry["safeName"] as? String) ?? confinedURL.lastPathComponent
+            guard isSafeSingleFilename(declaredName) else {
+                return .rejected
+            }
+            let normalizedName = declaredName.precomposedStringWithCanonicalMapping
+            let collisionKey = normalizedName.lowercased()
+            if let providedKey = entry["collisionKey"] as? String, providedKey != collisionKey {
+                return .rejected
+            }
+            guard seenCollisionKeys.insert(collisionKey).inserted else {
+                return .rejected
+            }
+            validatedURLs.append(confinedURL)
+        }
+
+        var sanitizedNotice: String? = nil
+        if let rawNotice = json["notice"], !(rawNotice is NSNull) {
+            guard let noticeStr = rawNotice as? String,
+                  noticeStr.utf8.count <= maxShareNoticeBytes
+            else {
+                return .rejected
+            }
+            let cleaned = sanitizeUntrustedText(noticeStr)
+            if !cleaned.isEmpty {
+                sanitizedNotice = cleaned
+            }
+        }
+
+        return .valid(stagedURLs: validatedURLs, sanitizedNotice: sanitizedNotice)
+    }
+
     /// Parses an incoming Universal Link (`https://totaldrop.app/r#<code>`) or `totaldrop://r/<code>`.
     public func handleUniversalLink(_ url: URL) {
-        if url.host == "share-extension" {
+        if url.scheme?.lowercased() == "totaldrop",
+           url.host?.lowercased() == "share-extension"
+        {
             ingestShareExtensionManifest()
             return
         }
@@ -164,7 +472,8 @@ public final class IOSAppModel {
         code.split(separator: "-").joined(separator: ", ")
     }
 
-    /// Reads staged files written to `group.app.totaldrop.ios` by `ShareExtension`.
+    /// Reads staged files written to `group.app.totaldrop.ios` by `ShareExtension`,
+    /// enforcing size limits, App Group confinement, Bidi/control sanitization, and atomic deletion.
     public func ingestShareExtensionManifest() {
         guard !phase.isBusy else {
             bannerMessage = "A transfer is still running. Wait for it to finish or stop it, then share again."
@@ -173,20 +482,19 @@ public final class IOSAppModel {
         guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.appGroupID) else {
             return
         }
-        let manifestURL = container.appendingPathComponent("SharedInbox/manifest.json")
-        guard let data = try? Data(contentsOf: manifestURL),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let entries = json["entries"] as? [[String: Any]]
-        else {
+        switch Self.consumeShareExtensionManifest(in: container) {
+        case .missing:
             return
+        case .rejected:
+            bannerMessage = "The shared items could not be verified and were ignored."
+            return
+        case .valid(let stagedURLs, let sanitizedNotice):
+            selectedURLs = stagedURLs
+            if let notice = sanitizedNotice {
+                bannerMessage = notice
+            }
+            selectedTab = .send
         }
-        selectedURLs = entries.compactMap { dict in
-            (dict["stagedPath"] as? String).map { URL(fileURLWithPath: $0) }
-        }
-        if let notice = json["notice"] as? String, !notice.isEmpty {
-            bannerMessage = notice
-        }
-        selectedTab = .send
     }
 
     public func startSend() {
