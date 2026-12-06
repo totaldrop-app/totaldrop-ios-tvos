@@ -6,9 +6,8 @@
 name: Package (ios-ipa / arm64)
 
 on:
-  push:
-    tags:
-      - "apple-mobile-ios-ipa-arm64-v*"
+  # Release-tag triggers and separated Sigstore OIDC attestation jobs remain
+  # disabled until real compiled bundles replace metadata-only staging archives.
   pull_request:
     paths:
       - "subplatforms/ios-ipa/arm64/**"
@@ -20,16 +19,15 @@ permissions:
 
 concurrency:
   group: pkg-ios-ipa-arm64-${{ github.ref }}
-  cancel-in-progress: "${{ !startsWith(github.ref, 'refs/tags/') }}"
+  cancel-in-progress: true
 
 jobs:
   package:
     name: Build & Verify (ios-ipa / arm64)
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 15
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,15 +49,13 @@ jobs:
           sh subplatforms/ios-ipa/arm64/build.sh --package-staged "$stage_dir" "$out_dir"
           sh subplatforms/ios-ipa/arm64/verify.sh "$out_dir"
       - name: Upload sub-platform artifact & SHA256SUMS
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: apple-mobile-ios-ipa-arm64
           path: |
             ${{ runner.temp }}/dist-ios-ipa-arm64/TotalDrop-iOS-0.3.0-beta.6-arm64.ipa
             ${{ runner.temp }}/dist-ios-ipa-arm64/SHA256SUMS
           if-no-files-found: error
-      - name: Attest Sigstore OIDC build provenance on release tags
-        if: startsWith(github.ref, 'refs/tags/apple-mobile-ios-ipa-arm64-v')
-        uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v2.4.0
-        with:
-          subject-path: ${{ runner.temp }}/dist-ios-ipa-arm64/TotalDrop-iOS-0.3.0-beta.6-arm64.ipa
+      # Sigstore OIDC build provenance attestation is intentionally disabled here:
+      # PR-triggered jobs must never receive id-token/attestations write permissions,
+      # and metadata-only staging archives must not be attested as signed releases.
