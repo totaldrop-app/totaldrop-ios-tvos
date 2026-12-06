@@ -75,8 +75,11 @@ public struct SendView: View {
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
             } else {
                 ForEach(model.selectedURLs, id: \.self) { url in
+                    let displayName = IOSAppModel.sanitizeUntrustedText(
+                        url.lastPathComponent.precomposedStringWithCanonicalMapping
+                    )
                     AdaptiveAccessibilityStack(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
-                        Text(url.lastPathComponent.precomposedStringWithCanonicalMapping)
+                        Text(displayName)
                             .font(.body)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
@@ -86,7 +89,7 @@ public struct SendView: View {
                             Label("Remove", systemImage: "trash")
                         }
                         .frame(minHeight: minTapHeight)
-                        .accessibilityLabel("Remove \(url.lastPathComponent)")
+                        .accessibilityLabel("Remove \(displayName)")
                     }
                     .padding(12)
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
