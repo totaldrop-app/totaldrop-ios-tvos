@@ -2,18 +2,52 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import CoreImage.CIFilterBuiltins
+import CoreTransferable
+import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 #if canImport(UIKit)
 import UIKit
 #endif
 
-/// Native iOS/iPadOS SwiftUI Send screen with full VoiceOver hints and Dynamic Type
-/// layout scaling up to `.accessibility5`.
+/// Staged file representation for photos and videos selected via `PhotosPicker`
+/// so large videos stream via temporary files instead of loading into memory.
+public struct StagedPhotoMedia: Transferable, Sendable {
+    public let url: URL
+
+    public init(url: URL) {
+        self.url = url
+    }
+
+    public static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .data) { received in
+            let stagedDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("TotalDropStagedMedia", isDirectory: true)
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: stagedDir, withIntermediateDirectories: true)
+            let rawName = received.file.lastPathComponent
+            let safeName = rawName.isEmpty ? "media.bin" : rawName
+            let destURL = stagedDir.appendingPathComponent(safeName)
+            if FileManager.default.fileExists(atPath: destURL.path) {
+                try FileManager.default.removeItem(at: destURL)
+            }
+            try FileManager.default.copyItem(at: received.file, to: destURL)
+            return Self(url: destURL)
+        }
+    }
+}
+
+/// Native iPhone SwiftUI Send screen with full 35-language localization,
+/// VoiceOver hints, Dynamic Type up to `.accessibility5`, file/photo/text sending,
+/// and reduced-motion-aware Köşe mark animation.
 public struct SendView: View {
     @Bindable var model: IOSAppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     @State private var showingFilePicker = false
+    @State private var selectedPhotoItems: [PhotosPickerItem] = []
+    @State private var copiedCode = false
+    @State private var showingStopConfirm = false
 
     public init(model: IOSAppModel) {
         self.model = model
@@ -27,17 +61,24 @@ public struct SendView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 switch model.phase {
-                case .waitingForPeer(let code, let link, let spokenCode, let shareMessage):
+                case .waitingForPeer(let code, let link, let spokenCode, let shareMessage, _):
                     waitingCodeCard(
                         code: code,
                         universalLink: link,
                         spokenCode: spokenCode,
                         shareMessage: shareMessage
                     )
-                case .transferring(let isSending, let percent, let summary, let words) where isSending:
-                    progressCard(percent: percent, summary: summary, words: words)
-                case .finished(let message, _):
-                    doneCard(message: message)
+                case .transferring(let isSending, let percent, let percentText, let summary, let words)
+                    where isSending:
+                    progressCard(
+                        percent: percent,
+                        percentText: percentText,
+                        summary: summary,
+                        words: words
+                    )
+                case .finished(let isSending, _, let headline, let message, _, _, _, _, _)
+                    where isSending:
+                    doneCard(headline: headline, message: message)
                 case .failed(let headline, let cause, let detail):
                     errorCard(headline: headline, cause: cause, detail: detail)
                 default:
@@ -46,30 +87,105 @@ public struct SendView: View {
             }
             .padding()
         }
-        .navigationTitle("Send files")
+        .navigationTitle(model.sendMode == .text ? model.l10n("sendText") : model.l10n("sendTitle"))
         .fileImporter(
             isPresented: $showingFilePicker,
             allowedContentTypes: [.item, .folder],
             allowsMultipleSelection: true
         ) { result in
-            if case .success(let urls) = result {
-                model.addImportedURLs(urls)
+            switch result {
+            case .success(let urls):
+                model.addSelectedURLs(urls)
+            case .failure:
+                model.bannerMessage = model.l10n("sendAddFailed")
             }
+        }
+        .onChange(of: selectedPhotoItems) { _, newItems in
+            guard !newItems.isEmpty else { return }
+            let itemsToLoad = newItems
+            selectedPhotoItems = []
+            Task { @MainActor in
+                var staged: [URL] = []
+                var anyFailed = false
+                for item in itemsToLoad {
+                    if let media = try? await item.loadTransferable(type: StagedPhotoMedia.self) {
+                        staged.append(media.url)
+                    } else {
+                        anyFailed = true
+                    }
+                }
+                if !staged.isEmpty {
+                    model.addSelectedURLs(staged, isStagedTemporary: true)
+                }
+                if anyFailed {
+                    model.bannerMessage = model.l10n("sendAddFailed")
+                }
+            }
+        }
+        .confirmationDialog(
+            model.l10n("cancelTransferTitle"),
+            isPresented: $showingStopConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(model.l10n("stop"), role: .destructive) {
+                model.stopTransfer()
+            }
+            Button(model.l10n("keepGoing"), role: .cancel) {}
+        } message: {
+            Text(model.l10n("cancelTransferBody"))
         }
     }
 
     private var selectionSection: some View {
         VStack(alignment: .leading, spacing: 16) {
+            Picker(model.l10n("homeSendTitle"), selection: $model.sendMode) {
+                Text(model.l10n("sendTitle")).tag(IOSSendMode.files)
+                Text(model.l10n("sendText")).tag(IOSSendMode.text)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel(model.l10n("homeSendTitle"))
+
+            if model.sendMode == .files {
+                fileSelectionContent
+            } else {
+                textSelectionContent
+            }
+
+            Toggle(
+                isOn: Binding(
+                    get: { model.strongerCode },
+                    set: { newValue in
+                        _ = model.saveSettings(strongerCode: newValue)
+                    }
+                )
+            ) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.l10n("sendStrongCode"))
+                        .font(.body)
+                    Text(model.l10n("sendStrongCodeHint"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(minHeight: minTapHeight)
+
+            Text(model.l10n("homeFooter"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var fileSelectionContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
             if model.selectedURLs.isEmpty {
                 VStack(spacing: 12) {
-                    Image(systemName: "arrow.up.doc")
-                        .font(.largeTitle)
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    Text("Nothing selected yet")
+                    KoseMarkView(size: 48)
+                    Text(model.l10n("sendEmpty"))
                         .font(.headline)
                         .multilineTextAlignment(.center)
-                    Text("Add the files you want to send. The receiver gets exactly these, nothing else.")
+                    Text(model.l10n("sendEmptyHint"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -79,6 +195,12 @@ public struct SendView: View {
                 .padding(24)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
             } else {
+                if let summary = model.selectedFilesSummary() {
+                    Text(summary)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 ForEach(model.selectedURLs, id: \.self) { url in
                     let safeName = model.displayFilename(for: url)
                     AdaptiveAccessibilityStack(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
@@ -89,47 +211,130 @@ public struct SendView: View {
                         Button(role: .destructive) {
                             model.removeSelectedURL(url)
                         } label: {
-                            Label("Remove", systemImage: "trash")
+                            Label(model.l10n("sendRemove"), systemImage: "trash")
                         }
                         .frame(minHeight: minTapHeight)
-                        .accessibilityLabel("Remove \(safeName)")
+                        .accessibilityLabel("\(model.l10n("sendRemove")) \(safeName)")
                     }
                     .padding(12)
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
 
-            Toggle(isOn: $model.strongerCode) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Stronger code")
-                        .font(.body)
-                    Text("Three words instead of two: much harder to guess")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            let pickTitle = model.l10n("pickTitle")
+            let tapHeight = minTapHeight
+            AdaptiveAccessibilityStack(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
+                Button {
+                    showingFilePicker = true
+                } label: {
+                    Label(model.l10n("sendAddFiles"), systemImage: "folder.badge.plus")
+                        .frame(maxWidth: .infinity, minHeight: tapHeight)
                 }
+                .buttonStyle(.bordered)
+
+                PhotosPicker(
+                    selection: $selectedPhotoItems,
+                    matching: .any(of: [.images, .videos])
+                ) {
+                    Label(pickTitle, systemImage: "photo.on.rectangle.angled")
+                        .frame(maxWidth: .infinity, minHeight: tapHeight)
+                }
+                .buttonStyle(.bordered)
             }
-            .frame(minHeight: minTapHeight)
 
             Button {
-                showingFilePicker = true
-            } label: {
-                Label("Add files", systemImage: "plus.circle.fill")
-                    .frame(maxWidth: .infinity, minHeight: minTapHeight)
-            }
-            .buttonStyle(.bordered)
-
-            Button {
+                copiedCode = false
                 model.startSend()
             } label: {
-                Text("Create code")
+                Text(model.l10n("sendCreateCode"))
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: minTapHeight)
             }
             .buttonStyle(.borderedProminent)
             .disabled(model.selectedURLs.isEmpty)
-            .accessibilityHint("Generates an encrypted one-time code for the selected files")
         }
+    }
+
+    private var textSelectionContent: some View {
+        let inspection = model.inspectSendText(model.sendTextInput)
+        let isTooLong = inspection?.tooLong ?? false
+
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(model.l10n("sendTextHint"))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            TextEditor(text: $model.sendTextInput)
+                .font(.body)
+                .frame(minHeight: 140)
+                .padding(8)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityLabel(model.l10n("sendText"))
+
+            if let inspection {
+                HStack {
+                    Text("\(inspection.formattedSize) / \(inspection.formattedLimit)")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(isTooLong ? .red : .secondary)
+                    Spacer(minLength: 8)
+                }
+
+                if let tooLongMessage = inspection.tooLongMessage {
+                    Label(tooLongMessage, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if inspection.hasHiddenControls {
+                    Label(model.l10n("sendTextHidden"), systemImage: "exclamationmark.shield.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if inspection.shortened {
+                    Text(model.l10n("sendTextShortened"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Button {
+                pasteClipboardForTextSend()
+            } label: {
+                Label(model.l10n("sendClipboard"), systemImage: "doc.on.clipboard")
+                    .frame(maxWidth: .infinity, minHeight: minTapHeight)
+            }
+            .buttonStyle(.bordered)
+
+            Button {
+                copiedCode = false
+                model.startSendText(model.sendTextInput)
+            } label: {
+                Text(model.l10n("sendCreateCode"))
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: minTapHeight)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(model.sendTextInput.isEmpty || isTooLong)
+        }
+    }
+
+    private func pasteClipboardForTextSend() {
+        #if canImport(UIKit)
+        guard let pasted = UIPasteboard.general.string, !pasted.isEmpty else {
+            model.bannerMessage = model.l10n("sendClipboardEmpty")
+            return
+        }
+        if !model.sendTextInput.isEmpty {
+            model.bannerMessage = model.l10n("sendClipboardKept")
+            return
+        }
+        model.sendTextInput = pasted
+        #endif
     }
 
     private func waitingCodeCard(
@@ -139,16 +344,25 @@ public struct SendView: View {
         shareMessage: String
     ) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Your code")
+            HStack(spacing: 12) {
+                KoseMarkView(size: 36, isSpinning: true)
+                Text(model.l10n("sendWaiting"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Text(model.l10n("sendYourCode"))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
             Text(code)
                 .font(.system(.title, design: .monospaced).weight(.bold))
+                .environment(\.layoutDirection, .leftToRight)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel("Transfer code: \(spokenCode)")
+                .accessibilityLabel("\(model.l10n("sendYourCode")): \(spokenCode)")
 
-            Text("On the other device, open TotalDrop, tap Receive and enter this code.")
+            Text(model.l10n("sendCodeHint"))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -162,64 +376,50 @@ public struct SendView: View {
                     .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 240 : 180)
                     .padding(12)
                     .background(.white, in: RoundedRectangle(cornerRadius: 14))
-                    .accessibilityLabel("QR code for transfer code \(spokenCode)")
+                    .accessibilityLabel("\(model.l10n("sendYourCode")): \(spokenCode)")
+                Text(model.l10n("sendQrHint"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             #endif
 
             AdaptiveAccessibilityStack(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
+                Button {
+                    #if canImport(UIKit)
+                    UIPasteboard.general.string = code
+                    #endif
+                    copiedCode = true
+                } label: {
+                    Label(
+                        copiedCode ? model.l10n("sendCopied") : model.l10n("sendCopy"),
+                        systemImage: copiedCode ? "checkmark" : "doc.on.doc"
+                    )
+                    .frame(maxWidth: .infinity, minHeight: minTapHeight)
+                }
+                .buttonStyle(.bordered)
+
                 if let url = URL(string: universalLink) {
                     ShareLink(
                         item: url,
-                        message: Text(shareMessage.isEmpty ? "Get my files with TotalDrop. Code: \(code)" : shareMessage)
+                        message: Text(shareMessage)
                     ) {
-                        Label("Share", systemImage: "square.and.arrow.up")
+                        Label(model.l10n("sendShare"), systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity, minHeight: minTapHeight)
                     }
                     .buttonStyle(.borderedProminent)
                 }
-
-                Button(role: .destructive) {
-                    model.stopTransfer()
-                } label: {
-                    Text("Cancel")
-                        .frame(maxWidth: .infinity, minHeight: minTapHeight)
-                }
-                .buttonStyle(.bordered)
-            }
-        }
-        .padding(18)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    private func progressCard(percent: Int, summary: String, words: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if !words.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Verification words")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(words.joined(separator: " · "))
-                        .font(.headline.monospaced())
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("Verification words: \(words.joined(separator: ", "))")
-                    Text("The other person sees the same four words. If they differ, stop.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
 
-            ProgressView(value: Double(percent), total: 100.0) {
-                Text("Sending (\(percent)%)")
-            } currentValueLabel: {
-                Text(summary)
-                    .font(.footnote.monospacedDigit())
-            }
+            Text(model.l10n("sameNetworkNote"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             Button(role: .destructive) {
                 model.stopTransfer()
             } label: {
-                Text("Stop")
+                Text(model.l10n("cancel"))
                     .frame(maxWidth: .infinity, minHeight: minTapHeight)
             }
             .buttonStyle(.bordered)
@@ -228,18 +428,74 @@ public struct SendView: View {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func doneCard(message: String) -> some View {
+    private func progressCard(
+        percent: Int,
+        percentText: String,
+        summary: String,
+        words: [String]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                KoseMarkView(size: 40, isSpinning: true)
+                Text(percent == 0 ? model.l10n("sendWaitingAccept") : model.l10n("sendSending"))
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !words.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(model.l10n("verificationTitle"))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(words.joined(separator: " · "))
+                        .font(.headline.monospaced())
+                        .environment(\.layoutDirection, .leftToRight)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("\(model.l10n("verificationTitle")): \(words.joined(separator: ", "))")
+                    Text(model.l10n("verificationHint"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(12)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
+
+            ProgressView(value: Double(percent), total: 100.0) {
+                Text("\(model.l10n("sendSending")) (\(percentText))")
+            } currentValueLabel: {
+                Text(summary)
+                    .font(.footnote.monospacedDigit())
+            }
+
+            Button(role: .destructive) {
+                showingStopConfirm = true
+            } label: {
+                Text(model.l10n("stop"))
+                    .frame(maxWidth: .infinity, minHeight: minTapHeight)
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(18)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func doneCard(headline: String, message: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label("Sent and verified", systemImage: "checkmark.seal.fill")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.green)
+            HStack(spacing: 12) {
+                KoseMarkView(size: 44, isDone: true)
+                Text(headline)
+                    .font(.title3.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(message)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
-                model.selectedURLs.removeAll()
+                model.clearSelectedURLs()
+                model.sendTextInput = ""
                 model.phase = .idle
             } label: {
-                Text("Done")
+                Text(model.l10n("done"))
                     .frame(maxWidth: .infinity, minHeight: minTapHeight)
             }
             .buttonStyle(.borderedProminent)
@@ -253,19 +509,27 @@ public struct SendView: View {
             Label(headline, systemImage: "exclamationmark.triangle.fill")
                 .font(.headline)
                 .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
             if let cause {
                 Text(cause)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            DisclosureGroup("Details") {
-                Text(detail)
-                    .font(.caption.monospaced())
-                    .fixedSize(horizontal: false, vertical: true)
+            DisclosureGroup(model.l10n("moreInfo")) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(model.l10n("technicalDetail"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(detail)
+                        .font(.caption.monospaced())
+                        .environment(\.layoutDirection, .leftToRight)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Button {
                 model.phase = .idle
             } label: {
-                Text("Try again")
+                Text(model.l10n("tryAgain"))
                     .frame(maxWidth: .infinity, minHeight: minTapHeight)
             }
             .buttonStyle(.borderedProminent)

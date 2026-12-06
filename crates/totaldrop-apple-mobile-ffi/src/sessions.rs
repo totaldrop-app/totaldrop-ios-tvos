@@ -130,8 +130,11 @@ pub(crate) enum MobileSessionEvent {
         bytes: u64,
         formatted_bytes: String,
         is_text: bool,
+        headline: String,
+        summary_line: String,
         saved_to: Option<String>,
         placed: Vec<String>,
+        placed_paths: Vec<String>,
         received_text: Option<String>,
         sanitized_text: Option<String>,
         text_shortened: bool,
@@ -399,14 +402,30 @@ async fn run_prepared_send(
     let stop_clone = entry.stop.as_core_stop().clone();
     match prepared.run_with(cb, stop_clone).await {
         Ok(report) => {
+            let formatted_bytes = ctx.l10n.format_bytes(report.bytes);
+            let headline = ctx.l10n.text("sendDone");
+            let summary_line = if is_text {
+                ctx.l10n.text("sendTextDone")
+            } else if report.files_failed > 0 {
+                let failed = u64::try_from(report.files_failed).unwrap_or(u64::MAX);
+                ctx.strings
+                    .get("sendSomeFailed", &[("count", Arg::Count(failed))])
+            } else {
+                let count = u64::try_from(report.files_ok.max(1)).unwrap_or(u64::MAX);
+                ctx.strings
+                    .get("sendDoneBody", &[("count", Arg::Count(count))])
+            };
             entry.push_event(MobileSessionEvent::Done {
                 files_ok: report.files_ok,
                 files_failed: report.files_failed,
                 bytes: report.bytes,
-                formatted_bytes: ctx.l10n.format_bytes(report.bytes),
+                formatted_bytes,
                 is_text,
+                headline,
+                summary_line,
                 saved_to: None,
                 placed: Vec::new(),
+                placed_paths: Vec::new(),
                 received_text: None,
                 sanitized_text: None,
                 text_shortened: false,
@@ -535,9 +554,14 @@ pub(crate) fn start_receive(
             }
             Some(OfferDecision::Decline) => match offer.decline().await {
                 Ok(()) => {
+                    let declined_key = if is_text {
+                        "receiveTextDeclined"
+                    } else {
+                        "receiveDeclined"
+                    };
                     task_entry.push_event(MobileSessionEvent::Declined {
                         is_text,
-                        headline: task_ctx.l10n.text("errorDeclined"),
+                        headline: task_ctx.l10n.text(declined_key),
                     });
                 }
                 Err(err) => {
@@ -552,18 +576,33 @@ pub(crate) fn start_receive(
                 if is_text {
                     match offer.accept_text_with(task_entry.stop.as_core_stop()).await {
                         Ok(report) => {
+                            let formatted_bytes = task_ctx.l10n.format_bytes(report.bytes);
+                            if report.files_failed > 0 && report.text.is_none() {
+                                task_entry.push_event(MobileSessionEvent::Failed {
+                                    headline: task_ctx.l10n.text("errorTextDamaged"),
+                                    cause: None,
+                                    technical_detail: "received text failed integrity verification"
+                                        .to_owned(),
+                                });
+                                return;
+                            }
                             let raw_text = report.text.clone();
                             let sanitized = raw_text
                                 .as_deref()
                                 .map(|txt| task_ctx.l10n.sanitize_received_text(txt));
+                            let headline = task_ctx.l10n.text("receiveTextDone");
+                            let summary_line = formatted_bytes.clone();
                             task_entry.push_event(MobileSessionEvent::Done {
                                 files_ok: report.files_ok,
                                 files_failed: report.files_failed,
                                 bytes: report.bytes,
-                                formatted_bytes: task_ctx.l10n.format_bytes(report.bytes),
+                                formatted_bytes,
                                 is_text: true,
+                                headline,
+                                summary_line,
                                 saved_to: None,
                                 placed: Vec::new(),
+                                placed_paths: Vec::new(),
                                 received_text: raw_text,
                                 sanitized_text: sanitized.as_ref().map(|s| s.0.clone()),
                                 text_shortened: sanitized.as_ref().is_some_and(|s| s.1),
@@ -603,19 +642,46 @@ pub(crate) fn start_receive(
                         .await
                     {
                         Ok(report) => {
+                            let formatted_bytes = task_ctx.l10n.format_bytes(report.bytes);
                             let placed: Vec<String> = report
                                 .placed
                                 .iter()
                                 .map(|p| task_ctx.l10n.sanitize_name(&p.to_string_lossy()))
                                 .collect();
+                            let placed_paths: Vec<String> = report
+                                .placed
+                                .iter()
+                                .map(|p| dest.join(p).to_string_lossy().into_owned())
+                                .collect();
+                            let folder_label = dest
+                                .file_name()
+                                .map(|n| task_ctx.l10n.sanitize_name(&n.to_string_lossy()))
+                                .filter(|n| !n.is_empty())
+                                .unwrap_or_else(|| {
+                                    task_ctx.l10n.sanitize_name(&dest.to_string_lossy())
+                                });
+                            let headline = task_ctx.l10n.text("receiveDone");
+                            let summary_line = if report.files_failed > 0 {
+                                let failed = u64::try_from(report.files_failed).unwrap_or(u64::MAX);
+                                task_ctx
+                                    .strings
+                                    .get("sendSomeFailed", &[("count", Arg::Count(failed))])
+                            } else {
+                                task_ctx
+                                    .strings
+                                    .get("receiveSaveTo", &[("folder", Arg::Text(&folder_label))])
+                            };
                             task_entry.push_event(MobileSessionEvent::Done {
                                 files_ok: report.files_ok,
                                 files_failed: report.files_failed,
                                 bytes: report.bytes,
-                                formatted_bytes: task_ctx.l10n.format_bytes(report.bytes),
+                                formatted_bytes,
                                 is_text: false,
+                                headline,
+                                summary_line,
                                 saved_to: Some(dest.to_string_lossy().into_owned()),
                                 placed,
+                                placed_paths,
                                 received_text: None,
                                 sanitized_text: None,
                                 text_shortened: false,
