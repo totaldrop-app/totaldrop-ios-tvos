@@ -35,6 +35,75 @@ public enum IOSTransferPhase: Equatable, Sendable {
     }
 }
 
+/// Minimal completion interface satisfied by `BGTask` on iOS and mock tasks in tests.
+protocol BackgroundTaskCompletable: AnyObject {
+    func setTaskCompleted(success: Bool)
+}
+
+#if os(iOS)
+extension BGTask: BackgroundTaskCompletable {}
+#endif
+
+/// Thread-safe holder for the active background task so launch, expiration, and
+/// cancellation callbacks can store and finish it synchronously on any queue
+/// without racing an asynchronous `Task { @MainActor in ... }` hop.
+final class ActiveBGTaskSlot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entry: (token: UUID, task: any BackgroundTaskCompletable)?
+
+    @discardableResult
+    func store(_ task: any BackgroundTaskCompletable) -> UUID {
+        let token = UUID()
+        let superseded: (any BackgroundTaskCompletable)?
+        lock.lock()
+        superseded = entry?.task
+        entry = (token, task)
+        lock.unlock()
+        superseded?.setTaskCompleted(success: false)
+        return token
+    }
+
+    @discardableResult
+    func completeCurrent(success: Bool) -> Bool {
+        let current: (any BackgroundTaskCompletable)?
+        lock.lock()
+        current = entry?.task
+        entry = nil
+        lock.unlock()
+        guard let current else { return false }
+        current.setTaskCompleted(success: success)
+        return true
+    }
+
+    @discardableResult
+    func complete(token: UUID, success: Bool) -> Bool {
+        let matched: (any BackgroundTaskCompletable)?
+        lock.lock()
+        if entry?.token == token {
+            matched = entry?.task
+            entry = nil
+        } else {
+            matched = nil
+        }
+        lock.unlock()
+        guard let matched else { return false }
+        matched.setTaskCompleted(success: success)
+        return true
+    }
+
+    func isCurrent(token: UUID) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return entry?.token == token
+    }
+
+    func resetForTesting() {
+        lock.lock()
+        entry = nil
+        lock.unlock()
+    }
+}
+
 /// Coordinates `BGContinuedProcessingTask` (iOS 26+) and `BGProcessingTask` fallback
 /// so active transfers started by the user continue across app switches and screen lock.
 @MainActor
@@ -43,11 +112,26 @@ public final class BackgroundTransferLifecycle {
 
     private static var registered = false
     private static var currentHandler: (@MainActor () -> Void)?
-    #if os(iOS)
-    private static var activeTask: BGTask?
-    #endif
+    nonisolated static let activeTaskSlot = ActiveBGTaskSlot()
 
     public init() {}
+
+    nonisolated static func handleTaskLaunch(
+        _ task: any BackgroundTaskCompletable,
+        installExpirationHandler: (@escaping @Sendable () -> Void) -> Void
+    ) {
+        // Store the task synchronously on the launch queue before installing the
+        // expiration handler so immediate expiration never sees `nil`, and capture
+        // only the `Sendable` UUID token across actor boundaries.
+        let token = Self.activeTaskSlot.store(task)
+        installExpirationHandler {
+            Task { @MainActor in
+                guard Self.activeTaskSlot.isCurrent(token: token) else { return }
+                Self.currentHandler?()
+                Self.activeTaskSlot.complete(token: token, success: false)
+            }
+        }
+    }
 
     public func register(onSystemExpiration: @escaping @MainActor () -> Void) {
         Self.currentHandler = onSystemExpiration
@@ -58,14 +142,8 @@ public final class BackgroundTransferLifecycle {
             forTaskWithIdentifier: Self.taskIdentifier,
             using: nil
         ) { task in
-            Task { @MainActor in
-                Self.activeTask = task
-            }
-            task.expirationHandler = {
-                Task { @MainActor in
-                    Self.currentHandler?()
-                    Self.finishActiveTask(success: false)
-                }
+            Self.handleTaskLaunch(task) { onExpire in
+                task.expirationHandler = onExpire
             }
         }
         #endif
@@ -86,21 +164,14 @@ public final class BackgroundTransferLifecycle {
     }
 
     private static func finishActiveTask(success: Bool) {
-        #if os(iOS)
-        if let task = activeTask {
-            activeTask = nil
-            task.setTaskCompleted(success: success)
-        }
-        #else
-        _ = success
-        #endif
+        Self.activeTaskSlot.completeCurrent(success: success)
     }
 
-    public func cancelPendingRequests() {
+    public func cancelPendingRequests(taskSucceeded: Bool = true) {
         #if os(iOS)
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.taskIdentifier)
-        Self.finishActiveTask(success: true)
         #endif
+        Self.finishActiveTask(success: taskSucceeded)
     }
 }
 
@@ -516,7 +587,7 @@ public final class IOSAppModel {
     }
 
     public func stopTransfer(expiredBySystem: Bool = false) {
-        bgLifecycle.cancelPendingRequests()
+        bgLifecycle.cancelPendingRequests(taskSucceeded: !expiredBySystem)
         if expiredBySystem {
             phase = .failed(
                 headline: "Transfer paused in the background.",
