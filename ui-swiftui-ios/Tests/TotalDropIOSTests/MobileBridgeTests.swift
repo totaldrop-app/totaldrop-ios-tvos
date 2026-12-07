@@ -143,3 +143,90 @@ struct MobileBridgeTests {
         #expect(!fm.fileExists(atPath: manifestURL.path))
     }
 }
+
+private final class MockBackgroundTask: BackgroundTaskCompletable, @unchecked Sendable {
+    private let lock = NSLock()
+    private var completions: [Bool] = []
+
+    func setTaskCompleted(success: Bool) {
+        lock.lock()
+        completions.append(success)
+        lock.unlock()
+    }
+
+    var recordedCompletions: [Bool] {
+        lock.lock()
+        defer { lock.unlock() }
+        return completions
+    }
+}
+
+@Suite("Background Transfer Lifecycle", .serialized)
+struct BackgroundTransferLifecycleTests {
+    @Test("Stores BGTask synchronously so immediate expiration completes once with success=false")
+    @MainActor
+    func immediateExpirationCompletesOnceWithFalse() async {
+        defer { BackgroundTransferLifecycle.activeTaskSlot.resetForTesting() }
+
+        let model = IOSAppModel()
+        let mockTask = MockBackgroundTask()
+        var capturedExpiration: (@Sendable () -> Void)?
+
+        BackgroundTransferLifecycle.handleTaskLaunch(mockTask) { onExpire in
+            capturedExpiration = onExpire
+        }
+        #expect(capturedExpiration != nil)
+        capturedExpiration?()
+
+        for _ in 0..<50 {
+            if !mockTask.recordedCompletions.isEmpty { break }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+
+        #expect(mockTask.recordedCompletions == [false])
+        if case .failed = model.phase {
+            // Expected system expiration failure phase.
+        } else {
+            Issue.record("Expected failed phase after system expiration, got \(model.phase)")
+        }
+    }
+
+    @Test("Normal finish completes BGTask once with success=true and ignores late expiration")
+    @MainActor
+    func normalFinishIgnoresLateExpiration() async {
+        defer { BackgroundTransferLifecycle.activeTaskSlot.resetForTesting() }
+
+        let model = IOSAppModel()
+        let lifecycle = BackgroundTransferLifecycle()
+        let mockTask = MockBackgroundTask()
+        var capturedExpiration: (@Sendable () -> Void)?
+
+        BackgroundTransferLifecycle.handleTaskLaunch(mockTask) { onExpire in
+            capturedExpiration = onExpire
+        }
+        lifecycle.finishActiveTask(success: true)
+        capturedExpiration?()
+        try? await Task.sleep(for: .milliseconds(15))
+
+        #expect(mockTask.recordedCompletions == [true])
+        #expect(model.phase == .idle)
+    }
+
+    @Test("Launching a replacement task completes the superseded task with success=false")
+    @MainActor
+    func supersededTaskCompletesCleanly() {
+        defer { BackgroundTransferLifecycle.activeTaskSlot.resetForTesting() }
+
+        let lifecycle = BackgroundTransferLifecycle()
+        let firstTask = MockBackgroundTask()
+        let secondTask = MockBackgroundTask()
+
+        BackgroundTransferLifecycle.handleTaskLaunch(firstTask) { _ in }
+        BackgroundTransferLifecycle.handleTaskLaunch(secondTask) { _ in }
+        #expect(firstTask.recordedCompletions == [false])
+        #expect(secondTask.recordedCompletions.isEmpty)
+
+        lifecycle.finishActiveTask(success: true)
+        #expect(secondTask.recordedCompletions == [true])
+    }
+}
