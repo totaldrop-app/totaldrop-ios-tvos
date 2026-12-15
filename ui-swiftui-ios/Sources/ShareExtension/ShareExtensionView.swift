@@ -69,13 +69,21 @@ public struct ShareExtensionView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(stagedItemNames.isEmpty)
+                    #if os(iOS)
+                    .hoverEffect(.automatic)
+                    #endif
 
                     Button(role: .cancel, action: onCancel) {
                         Text("Cancel")
                             .frame(maxWidth: .infinity, minHeight: minTapHeight)
                     }
                     .buttonStyle(.bordered)
+                    #if os(iOS)
+                    .hoverEffect(.automatic)
+                    #endif
                 }
+                .frame(maxWidth: 560, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
                 .padding()
             }
         }

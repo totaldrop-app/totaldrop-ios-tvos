@@ -799,6 +799,32 @@ impl Default for MobileTransferConfig {
 }
 
 impl MobileTransferConfig {
+    /// Validates and normalizes a rendezvous or relay server URL (`wss://` or loopback `ws://`)
+    /// through [`totaldrop_core::relay::check_url`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a static diagnostic reason string when `raw` is empty, contains non-printable
+    /// ASCII or control characters, or fails protocol URL validation.
+    pub fn validate_server_url(raw: &str) -> Result<String, &'static str> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err("server URL must not be empty");
+        }
+        if !trimmed.bytes().all(|b| (0x21..=0x7E).contains(&b)) {
+            return Err("server URL must contain only printable ASCII characters");
+        }
+        totaldrop_core::relay::check_url(trimmed)
+            .map_err(|_| "server URL must start with wss://")?;
+        Ok(trimmed.to_owned())
+    }
+
+    /// Whether `raw` is a valid rendezvous or relay server URL.
+    #[must_use]
+    pub fn is_valid_server_url(raw: &str) -> bool {
+        Self::validate_server_url(raw).is_ok()
+    }
+
     /// Builds [`totaldrop_core::SendOptions`].
     #[must_use]
     pub fn send_options(&self) -> SendOptions {
