@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import CoreGraphics
 import Foundation
+import ShareExtension
 import Testing
 @testable import TotalDropIOS
 
@@ -220,27 +222,43 @@ struct MobileBridgeTests {
         #expect(model.selectedURLs.isEmpty)
 
         let sample = URL(fileURLWithPath: "/tmp/sample.txt")
-        model.addImportedURLs([sample, sample])
+        model.addSelectedURLs([sample, sample])
         #expect(model.selectedURLs == [sample])
         model.removeSelectedURL(sample)
         #expect(model.selectedURLs.isEmpty)
     }
 
-    @Test("Universal Link fills receiveCodeInput without auto-connecting (T19)")
+    @Test("Universal Link, custom scheme, and scanned QR fill receiveCodeInput without calling startReceive (T19)")
     @MainActor
-    func universalLinkFillsCodeWithoutAutoConnecting() throws {
+    func universalLinkAndQRNeverAutoConnect() throws {
+        let spyBridge = RecordingReceiveBridge(wrapping: bridge)
         let model = IOSAppModel(
-            bridge: bridge,
+            bridge: spyBridge,
             preferredLanguages: ["en"],
             numericLocale: "en_US",
             registerBackgroundTasks: false
         )
-        let link = try #require(URL(string: "https://totaldrop.app/r#7-harbor-rocket"))
-        model.handleUniversalLink(link)
+
+        let httpsLink = try #require(URL(string: "https://totaldrop.app/r#7-harbor-rocket"))
+        model.handleUniversalLink(httpsLink)
         #expect(model.selectedTab == .receive)
         #expect(model.receiveCodeInput == "7-harbor-rocket")
         #expect(model.phase == .idle)
         #expect(model.bannerMessage == nil)
+        #expect(spyBridge.startReceiveCount == 0)
+
+        let customLink = try #require(URL(string: "totaldrop://r/9-harbor-rocket"))
+        model.handleUniversalLink(customLink)
+        #expect(model.selectedTab == .receive)
+        #expect(model.receiveCodeInput == "9-harbor-rocket")
+        #expect(model.phase == .idle)
+        #expect(spyBridge.startReceiveCount == 0)
+
+        let qrApplied = model.applyScannedQRPayload("https://totaldrop.app/r#11-harbor-rocket")
+        #expect(qrApplied)
+        #expect(model.receiveCodeInput == "11-harbor-rocket")
+        #expect(model.phase == .idle)
+        #expect(spyBridge.startReceiveCount == 0)
     }
 
     @Test("Rejects non-totaldrop scheme for share-extension host")
@@ -249,7 +267,7 @@ struct MobileBridgeTests {
         let model = IOSAppModel()
         let url = try #require(URL(string: "https://share-extension/payload"))
         model.handleUniversalLink(url)
-        #expect(model.bannerMessage == "That link does not hold a valid TotalDrop code.")
+        #expect(model.bannerMessage == model.l10n("errorInvalidCode"))
         #expect(model.selectedURLs.isEmpty)
     }
 
@@ -367,6 +385,749 @@ struct MobileBridgeTests {
         #expect(IOSAppModel.consumeShareExtensionManifest(in: root, fileManager: fm) == .rejected)
         #expect(!fm.fileExists(atPath: manifestURL.path))
     }
+
+    @Test("Validates rendezvous and relay server URLs strictly via Rust")
+    func serverURLValidation() throws {
+        let valid = try #require(bridge.validateServerURL("  wss://rendezvous.example/v0  "))
+        #expect(valid.ok)
+        #expect(valid.valid)
+        #expect(valid.normalized == "wss://rendezvous.example/v0")
+
+        let loopback = try #require(bridge.validateServerURL("ws://127.0.0.1:8787"))
+        #expect(loopback.ok)
+        #expect(loopback.valid)
+
+        let insecure = try #require(bridge.validateServerURL("http://rendezvous.example"))
+        #expect(insecure.ok)
+        #expect(!insecure.valid)
+
+        let bidi = try #require(bridge.validateServerURL("wss://rendezvous.example/\u{202E}bad"))
+        #expect(bidi.ok)
+        #expect(!bidi.valid)
+    }
+
+    @Test("Provides English BIP-39 word completions after numeric nameplate")
+    func bip39WordSuggestions() throws {
+        let second = try #require(bridge.codeSuggestions(partialInput: "7-harbor-ro", maxResults: 8))
+        #expect(second.ok)
+        #expect(second.completedPrefix == "7-harbor-")
+        #expect(second.wordPrefix == "ro")
+        #expect(second.suggestions.contains("rocket"))
+
+        let arabicDigits = try #require(bridge.codeSuggestions(partialInput: "\u{0667} har", maxResults: 8))
+        #expect(arabicDigits.ok)
+        #expect(arabicDigits.completedPrefix == "7-")
+        #expect(arabicDigits.suggestions.contains("harbor"))
+
+        let trailingSep = try #require(bridge.codeSuggestions(partialInput: "7-", maxResults: 8))
+        #expect(trailingSep.ok)
+        #expect(trailingSep.suggestions.isEmpty)
+    }
+
+    @Test("Formats ICU plurals and enforces critical security string gates across locales")
+    func icuFormatMessageAndSecurityGates() throws {
+        let one = try #require(
+            bridge.formatMessage(
+                key: "sendDoneBody",
+                args: ["count": .count(1)],
+                preferredLanguages: ["en-US"],
+                numericLocale: "en_US"
+            )
+        )
+        #expect(one.ok)
+        #expect(one.text == "The file arrived intact.")
+        #expect(!one.needsEnglishFallback)
+
+        let plural = try #require(
+            bridge.formatMessage(
+                key: "receiveOfferSummary",
+                args: ["files": .count(3), "size": .text("2.4 MB")],
+                preferredLanguages: ["en-US"],
+                numericLocale: "en_US"
+            )
+        )
+        #expect(plural.ok)
+        #expect(plural.text == "3 files · 2.4 MB")
+
+        let arCritical = try #require(
+            bridge.formatMessage(
+                key: "receiveAccept",
+                args: [:],
+                preferredLanguages: ["ar-SA"],
+                numericLocale: "ar_SA"
+            )
+        )
+        #expect(arCritical.ok)
+        #expect(arCritical.needsEnglishFallback)
+        #expect(arCritical.text == "Accept")
+
+        let jaVersion = try #require(
+            bridge.formatMessage(
+                key: "settingsVersion",
+                args: ["version": .text("0.3.0-beta.6")],
+                preferredLanguages: ["ja-JP"],
+                numericLocale: "ja_JP"
+            )
+        )
+        #expect(jaVersion.ok)
+        #expect(jaVersion.text.contains("0.3.0-beta.6"))
+    }
+
+    @Test("Inspects outbound text for byte limits and hidden Bidi characters")
+    @MainActor
+    func sendTextInspectionAndLimitGuard() throws {
+        let suite = "app.totaldrop.ios.tests.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+        let model = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US",
+            registerBackgroundTasks: false,
+            settingsSuiteName: suite
+        )
+
+        let small = try #require(model.inspectSendText("hello\u{202E}world"))
+        #expect(small.ok)
+        #expect(!small.tooLong)
+        #expect(small.hasHiddenControls)
+        #expect(small.preview == "hello<U+202E>world")
+
+        let oversized = String(repeating: "a", count: Int(small.maxBytes) + 1)
+        let big = try #require(model.inspectSendText(oversized))
+        #expect(big.ok)
+        #expect(big.tooLong)
+        #expect(big.tooLongMessage != nil)
+
+        model.startSendText(oversized)
+        if case .failed(let headline, _, _) = model.phase {
+            #expect(!headline.isEmpty)
+        } else {
+            Issue.record("Expected oversized text send to fail locally before opening a session")
+        }
+    }
+
+    @Test("Persists validated settings and rejects invalid URLs without clobbering")
+    @MainActor
+    func settingsStorePersistence() {
+        let suite = "app.totaldrop.ios.tests.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+        let model = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US",
+            registerBackgroundTasks: false,
+            settingsSuiteName: suite
+        )
+
+        let saved = model.saveSettings(
+            rendezvous: "  wss://custom-rv.example/v0  ",
+            relay: "wss://custom-relay.example/v0/relay",
+            privacyMode: true,
+            strongerCode: true
+        )
+        if case .saved(let normalized) = saved {
+            #expect(normalized.rendezvousServer == "wss://custom-rv.example/v0")
+            #expect(normalized.privacyMode)
+            #expect(normalized.strongerCode)
+        } else {
+            Issue.record("Expected valid settings to save")
+        }
+
+        let bad = model.saveSettings(rendezvous: "http://insecure.example")
+        #expect(bad == .invalidRendezvousURL)
+        #expect(model.rendezvousServer == "wss://custom-rv.example/v0")
+
+        let reloaded = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US",
+            registerBackgroundTasks: false,
+            settingsSuiteName: suite
+        )
+        #expect(reloaded.rendezvousServer == "wss://custom-rv.example/v0")
+        #expect(reloaded.relayServer == "wss://custom-relay.example/v0/relay")
+        #expect(reloaded.privacyMode)
+        #expect(reloaded.strongerCode)
+
+        reloaded.resetServersToDefault()
+        #expect(reloaded.rendezvousServer == PersistedIOSSettings.defaultRendezvousServer)
+        #expect(reloaded.relayServer == PersistedIOSSettings.defaultRelayServer)
+    }
+
+    @Test("Round-trips generated QR image through CoreImage decoder and Rust extractor")
+    @MainActor
+    func qrCodeImageRoundTrip() throws {
+        let suite = "app.totaldrop.ios.tests.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+        let model = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US",
+            registerBackgroundTasks: false,
+            settingsSuiteName: suite
+        )
+
+        #if canImport(UIKit)
+        let image = try #require(SendView.generateQRImage(payload: "https://totaldrop.app/r#7-harbor-rocket"))
+        let pngData = try #require(image.pngData())
+        let decoded = try #require(QRImageDecoder.decodeQRCode(from: pngData))
+        #expect(decoded == "https://totaldrop.app/r#7-harbor-rocket")
+        #expect(model.applyScannedQRPayload(decoded))
+        #expect(model.receiveCodeInput == "7-harbor-rocket")
+        #expect(model.phase == .idle)
+        #expect(model.bannerMessage == nil)
+        #endif
+
+        #expect(!model.applyScannedQRPayload("https://unrelated.example/not-a-code"))
+        #expect(model.bannerMessage == model.l10n("receiveQrNotFound"))
+    }
+
+    @Test("BeamDropMarkSpec matches ADR 0030 geometry and 2.4s Beam Pulse cycle")
+    func beamDropMarkGeometryAndMotion() {
+        #expect(BeamDropMarkSpec.canvasSize == 112.0)
+        #expect(BeamDropMarkSpec.centerX == 56.0)
+        #expect(BeamDropMarkSpec.centerY == 62.5)
+        #expect(BeamDropMarkSpec.radius == 35.0)
+        #expect(BeamDropMarkSpec.apexX == 56.0)
+        #expect(BeamDropMarkSpec.apexY == 13.0)
+        #expect(BeamDropMarkSpec.beamWidth == 9.5)
+        #expect(BeamDropMarkSpec.cycleSeconds == 2.4)
+        #expect(BeamDropMarkSpec.phaseSeconds == 0.8)
+        #expect(BeamDropMarkSpec.maxPulseOffset == 2.0)
+
+        #expect(abs(BeamDropMarkSpec.pulseOffset(at: 0.0) - 0.0) < 0.01)
+        #expect(abs(BeamDropMarkSpec.pulseOffset(at: 0.8) - 2.0) < 0.01)
+        #expect(abs(BeamDropMarkSpec.pulseOffset(at: 1.6) - 0.0) < 0.01)
+        #expect(abs(BeamDropMarkSpec.pulseOffset(at: 2.0) - 0.0) < 0.01)
+        #expect(BeamDropMarkSpec.pulseOffset(at: .nan) == 0.0)
+
+        let rect = CGRect(x: 0, y: 0, width: 112, height: 112)
+        #expect(!BeamDropUpperHalfShape().path(in: rect).isEmpty)
+        #expect(!BeamDropLowerHalfShape().path(in: rect).isEmpty)
+        #expect(!BeamDropIntactShape().path(in: rect).isEmpty)
+    }
+
+    @Test("Supports all four RTL locales and CJK layout direction accurately")
+    @MainActor
+    func rtlAndCjkLocales() {
+        for rtlLang in ["ar-SA", "fa-IR", "he-IL", "ur-PK"] {
+            let model = IOSAppModel(
+                bridge: bridge,
+                preferredLanguages: [rtlLang],
+                numericLocale: rtlLang,
+                registerBackgroundTasks: false
+            )
+            #expect(model.layoutDirection == .rightToLeft)
+        }
+        let ja = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["ja-JP"],
+            numericLocale: "ja_JP",
+            registerBackgroundTasks: false
+        )
+        #expect(ja.layoutDirection == .leftToRight)
+        #expect(!ja.l10n("sendTitle").isEmpty)
+    }
+
+
+    @Test("Round-trips ShareExtension staged files and shared text through Rust FFI into IOSAppModel")
+    @MainActor
+    func shareExtensionEndToEndHandoff() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TotalDropShareE2E-\(UUID().uuidString)", isDirectory: true)
+        let sourceDir = root.appendingPathComponent("src", isDirectory: true)
+        let groupDir = root.appendingPathComponent("AppGroup", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: groupDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let fileA = sourceDir.appendingPathComponent("Photo.JPG")
+        let fileDup = sourceDir.appendingPathComponent("sub", isDirectory: true)
+        try FileManager.default.createDirectory(at: fileDup, withIntermediateDirectories: true)
+        let fileB = fileDup.appendingPathComponent("photo.jpg")
+        try Data("image-bytes".utf8).write(to: fileA)
+        try Data("duplicate-case".utf8).write(to: fileB)
+
+        let staged = ShareExtensionManifestStaging.stageFiles([fileA, fileB], containerRoot: groupDir)
+        #expect(staged.names == ["Photo.JPG"])
+        #expect(staged.skipped == 1)
+        #expect(staged.manifestURL != nil)
+
+        let model = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US",
+            registerBackgroundTasks: false,
+            appGroupContainerURL: groupDir
+        )
+        #expect(model.ingestShareExtensionManifest())
+        #expect(model.selectedURLs.count == 1)
+        #expect(model.selectedURLs.first?.lastPathComponent == "Photo.JPG")
+        #expect(model.selectedTab == .send)
+        #expect(model.bannerMessage != nil)
+        // Consumed manifest should not be re-ingested on subsequent activation.
+        #expect(!model.ingestShareExtensionManifest())
+
+        // Shared text staging round-trip
+        let textStaged = ShareExtensionManifestStaging.stageSharedText(
+            "Shared note from iOS",
+            containerRoot: groupDir
+        )
+        #expect(textStaged.names == ["shared-text.txt"])
+        #expect(model.ingestShareExtensionManifest())
+        #expect(model.selectedURLs.first?.lastPathComponent == "shared-text.txt")
+    }
+
+    @Test("Guards active transfers against ShareExtension clobbering while preserving manifest")
+    @MainActor
+    func shareExtensionBusyGuard() throws {
+        let groupDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TotalDropShareBusy-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: groupDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: groupDir) }
+
+        let staged = ShareExtensionManifestStaging.stageSharedText("pending", containerRoot: groupDir)
+        let manifestURL = try #require(staged.manifestURL)
+
+        let model = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US",
+            registerBackgroundTasks: false,
+            appGroupContainerURL: groupDir
+        )
+        model.phase = .connecting(code: "7-harbor-rocket")
+        #expect(!model.ingestShareExtensionManifest())
+        #expect(model.bannerMessage == model.l10n("shareBusy"))
+        #expect(FileManager.default.fileExists(atPath: manifestURL.path))
+    }
+
+    @Test("Persists and restores Rust-verified background expiration checkpoints and notifies in background only")
+    @MainActor
+    func backgroundCheckpointExpirationAndNotification() throws {
+        let groupDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TotalDropCheckpoint-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: groupDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: groupDir) }
+
+        let recorder = RecordingNotificationService()
+        let model = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US",
+            registerBackgroundTasks: false,
+            appGroupContainerURL: groupDir,
+            notificationService: recorder
+        )
+        model.isAppInForeground = false
+        model.stopTransfer(expiredBySystem: true)
+
+        #expect(recorder.delivered.count == 1)
+        let restored = try #require(model.restoreInterruptedCheckpointIfPresent())
+        #expect(restored.ok)
+        #expect(restored.expiredBySystem == true)
+        #expect(restored.taskIdentifier == BackgroundTransferLifecycle.taskIdentifier)
+        #expect(model.restoreInterruptedCheckpointIfPresent() == nil)
+    }
+
+    @Test("TransferNotificationPlanner suppresses foreground spam and leaks zero secrets")
+    func notificationPlannerPrivacyAndForegroundSuppression() {
+        let suppressed = TransferNotificationPlanner.plan(
+            event: .completed(
+                isSending: false,
+                isText: true,
+                headline: "Text received and verified",
+                safeSummary: "Text received and verified"
+            ),
+            isAppInForeground: true
+        )
+        #expect(suppressed == nil)
+
+        let bgPayload = TransferNotificationPlanner.plan(
+            event: .interrupted(headline: "Stopped on this device.", cause: "Timed out"),
+            isAppInForeground: false
+        )
+        #expect(bgPayload != nil)
+        #expect(bgPayload?.title == "Stopped on this device.")
+        #expect(bgPayload?.body == "Timed out")
+    }
+
+    @Test("Verifies all 35 canonical locales, 4 RTL directions, and critical security gates on Simulator")
+    @MainActor
+    func all35LocalesParityAndRTLLayoutDirections() {
+        let all35 = [
+            "ar", "bn", "cs", "da", "de", "el", "en", "es", "fa", "fi", "fr", "he", "hi", "hu",
+            "id", "it", "ja", "ko", "ms", "nb", "nl", "pl", "pt-BR", "pt-PT", "ro", "ru", "sv",
+            "sw", "th", "tr", "uk", "ur", "vi", "zh-Hans", "zh-Hant",
+        ]
+        let rtl: Set<String> = ["ar", "fa", "he", "ur"]
+
+        for locale in all35 {
+            let bundle = bridge.loadUIBundle(preferredLanguages: [locale], numericLocale: locale)
+            let expectedTag = locale == "zh-Hans" ? "zh" : locale
+            #expect(bundle.locale == expectedTag)
+            #expect(bundle.isRtl == rtl.contains(locale))
+            #expect(!(bundle.strings["homeSendTitle"] ?? "").isEmpty)
+            #expect(!(bundle.strings["homeReceiveTitle"] ?? "").isEmpty)
+            #expect(!(bundle.strings["verificationTitle"] ?? "").isEmpty)
+            #expect(!(bundle.strings["receiveAccept"] ?? "").isEmpty)
+        }
+
+        for sample in ["tr-TR", "ar-SA", "he-IL", "ja-JP", "zh-Hans"] {
+            let model = IOSAppModel(
+                bridge: bridge,
+                preferredLanguages: [sample],
+                numericLocale: sample,
+                registerBackgroundTasks: false
+            )
+            let expectRtl = sample.hasPrefix("ar") || sample.hasPrefix("he")
+            #expect(model.layoutDirection == (expectRtl ? .rightToLeft : .leftToRight))
+            #expect(!model.l10n("sendTitle").isEmpty)
+        }
+    }
+
+    @Test("Neutralizes adversarial Bidi overrides and C0 controls across filename and text APIs")
+    func adversarialBidiAndControlSanitizationContract() throws {
+        let hostileName = "invoice\u{202E}gpj.pdf\u{0007}\u{2066}x\u{2069}"
+        let safeName = try #require(bridge.sanitizeFilename(hostileName))
+        #expect(safeName.ok)
+        #expect(safeName.hasHiddenControls)
+        #expect(safeName.sanitized.contains("<U+202E>"))
+        #expect(!safeName.sanitized.contains("\u{202E}"))
+        #expect(!safeName.sanitized.contains("\u{0007}"))
+
+        let safeText = try #require(bridge.sanitizeText("line1\r\n\u{202E}spoof"))
+        #expect(safeText.ok)
+        #expect(safeText.hadHiddenControls)
+        #expect(safeText.displayText.contains("<U+202E>"))
+        #expect(!safeText.displayText.contains("\u{202E}"))
+    }
+
+    @Test("Routes Universal Links, custom schemes, Share Extension deep link, and clipboard guards safely")
+    @MainActor
+    func universalLinkCustomSchemeAndClipboardRoutingContract() {
+        let groupDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TotalDropRoutingM5-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: groupDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: groupDir) }
+
+        let model = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US",
+            registerBackgroundTasks: false,
+            appGroupContainerURL: groupDir
+        )
+
+        let universal = bridge.handleURL(
+            rawURL: "https://totaldrop.app/r#7-harbor-rocket",
+            activity: "idle",
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US"
+        )
+        #expect(universal?.ok == true)
+        #expect(universal?.outcome == "connect_receive")
+        #expect(universal?.displayCode == "7-harbor-rocket")
+
+        let custom = bridge.handleURL(
+            rawURL: "totaldrop://r/7-harbor-rocket",
+            activity: "idle",
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US"
+        )
+        #expect(custom?.ok == true)
+        #expect(custom?.outcome == "connect_receive")
+        #expect(custom?.displayCode == "7-harbor-rocket")
+
+        let busy = bridge.handleURL(
+            rawURL: "https://totaldrop.app/r#7-harbor-rocket",
+            activity: "active_send",
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US"
+        )
+        #expect(busy?.ok == true)
+        #expect(busy?.outcome == "busy")
+        let busyMessage = busy?.message ?? ""
+        #expect(!busyMessage.isEmpty)
+
+        // Share Extension deep link consumes staged manifest without clobbering Receive.
+        _ = ShareExtensionManifestStaging.stageSharedText("from-share-link", containerRoot: groupDir)
+        if let shareURL = URL(string: "totaldrop://share-extension") {
+            model.handleUniversalLink(shareURL)
+        }
+        #expect(model.selectedTab == .send)
+        #expect(model.selectedURLs.first?.lastPathComponent == "shared-text.txt")
+    }
+
+    @Test("ShareExtension rejects Bidi/reserved names and symlinks, isolates batches from Checkpoints, and cleans rejected batches")
+    @MainActor
+    func shareExtensionHardeningAndCheckpointIsolation() throws {
+        let fm = FileManager.default
+        let groupDir = fm.temporaryDirectory
+            .appendingPathComponent("TotalDropShareHard-\(UUID().uuidString)", isDirectory: true)
+        let srcDir = fm.temporaryDirectory
+            .appendingPathComponent("TotalDropShareSrc-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: groupDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: srcDir, withIntermediateDirectories: true)
+        defer {
+            try? fm.removeItem(at: groupDir)
+            try? fm.removeItem(at: srcDir)
+        }
+
+        // Bidi, forbidden chars, reserved names must match Rust validate_path
+        #expect(!ShareExtensionManifestStaging.isSafeSingleFilename("invoice\u{202E}fdp.exe"))
+        #expect(!ShareExtensionManifestStaging.isSafeSingleFilename("CON.txt"))
+        #expect(!ShareExtensionManifestStaging.isSafeSingleFilename("bad:name.txt"))
+        #expect(!ShareExtensionManifestStaging.isSafeSingleFilename("trailing."))
+        #expect(ShareExtensionManifestStaging.sanitizeUntrustedText("a\u{202E}b") == "a<U+202E>b")
+
+        // Persist a checkpoint in Checkpoints/ first and confirm ShareExtension cleanup never wipes it.
+        let model = IOSAppModel(
+            bridge: bridge,
+            preferredLanguages: ["en-US"],
+            numericLocale: "en_US",
+            registerBackgroundTasks: false,
+            appGroupContainerURL: groupDir
+        )
+        model.stopTransfer(expiredBySystem: true)
+        let checkpointPath = groupDir.appendingPathComponent("Checkpoints/checkpoint.json")
+        #expect(fm.fileExists(atPath: checkpointPath.path))
+
+        // Symlink source file must be skipped, and empty batch dir cleaned up.
+        let realFile = srcDir.appendingPathComponent("real.txt")
+        try Data("ok".utf8).write(to: realFile)
+        let linkFile = srcDir.appendingPathComponent("link.txt")
+        try fm.createSymbolicLink(at: linkFile, withDestinationURL: realFile)
+        let linkResult = ShareExtensionManifestStaging.stageFiles([linkFile], containerRoot: groupDir)
+        #expect(linkResult.names.isEmpty)
+        #expect(linkResult.skipped == 1)
+        #expect(linkResult.batchID == nil)
+        #expect(fm.fileExists(atPath: checkpointPath.path))
+
+        // Corrupt manifest referencing a batch dir inside SharedInbox cleans that batch dir and sets error banner.
+        let badBatch = groupDir.appendingPathComponent("SharedInbox/bad-batch/0", isDirectory: true)
+        try fm.createDirectory(at: badBatch, withIntermediateDirectories: true)
+        let badFile = badBatch.appendingPathComponent("secret.txt")
+        try Data("secret".utf8).write(to: badFile)
+        let badManifest = """
+        {"appGroup":"group.evil.other","rejectedBusy":false,"totalBytes":6,"entries":[{"stagedPath":"\(badFile.path)","safeName":"secret.txt","collisionKey":"secret.txt","byteSize":6,"chunks":1}],"skipped":[]}
+        """
+        let manifestURL = groupDir.appendingPathComponent("SharedInbox/manifest.json")
+        try Data(badManifest.utf8).write(to: manifestURL)
+        #expect(!model.ingestShareExtensionManifest())
+        #expect(!fm.fileExists(atPath: manifestURL.path))
+        #expect(!fm.fileExists(atPath: groupDir.appendingPathComponent("SharedInbox/bad-batch").path))
+        #expect(model.bannerMessage == model.l10n("errorOther"))
+        #expect(fm.fileExists(atPath: checkpointPath.path))
+    }
+}
+
+@MainActor
+private final class RecordingNotificationService: TransferNotificationDelivering {
+    var requestedAuthorization = false
+    var delivered: [TransferNotificationPayload] = []
+
+    func requestAuthorizationIfNeeded() {
+        requestedAuthorization = true
+    }
+
+    func deliver(_ payload: TransferNotificationPayload) {
+        delivered.append(payload)
+    }
+}
+
+private final class RecordingReceiveBridge: MobileBridgeProtocol, @unchecked Sendable {
+    private let inner: any MobileBridgeProtocol
+    private let lock = NSLock()
+    private var receiveCalls = 0
+
+    init(wrapping inner: any MobileBridgeProtocol) {
+        self.inner = inner
+    }
+
+    var startReceiveCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return receiveCalls
+    }
+
+    func versionInfo() -> RustMobileVersionInfo? { inner.versionInfo() }
+
+    func loadUIBundle(preferredLanguages: [String], numericLocale: String?) -> RustMobileUIBundle {
+        inner.loadUIBundle(preferredLanguages: preferredLanguages, numericLocale: numericLocale)
+    }
+
+    func handleURL(
+        rawURL: String,
+        activity: String,
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> RustMobileHandleURLResult? {
+        inner.handleURL(
+            rawURL: rawURL,
+            activity: activity,
+            preferredLanguages: preferredLanguages,
+            numericLocale: numericLocale
+        )
+    }
+
+    func extractClipboardCode(_ rawText: String) -> RustMobileExtractedCode? {
+        inner.extractClipboardCode(rawText)
+    }
+
+    func voiceoverCode(_ displayCode: String) -> RustMobileVoiceOverCode? {
+        inner.voiceoverCode(displayCode)
+    }
+
+    func parseShareManifest(manifestJSON: String, appGroupRoot: String) -> RustMobileShareManifest? {
+        inner.parseShareManifest(manifestJSON: manifestJSON, appGroupRoot: appGroupRoot)
+    }
+
+    func parseCheckpoint(checkpointJSON: String) -> RustMobileCheckpoint? {
+        inner.parseCheckpoint(checkpointJSON: checkpointJSON)
+    }
+
+    func buildCheckpointJSON(
+        direction: String,
+        doneBytes: UInt64,
+        totalBytes: UInt64,
+        expiredBySystem: Bool,
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> String? {
+        inner.buildCheckpointJSON(
+            direction: direction,
+            doneBytes: doneBytes,
+            totalBytes: totalBytes,
+            expiredBySystem: expiredBySystem,
+            preferredLanguages: preferredLanguages,
+            numericLocale: numericLocale
+        )
+    }
+
+    func sanitizeFilename(_ rawName: String) -> RustMobileSanitizedFilename? {
+        inner.sanitizeFilename(rawName)
+    }
+
+    func sanitizeText(_ rawText: String) -> RustMobileSanitizedText? {
+        inner.sanitizeText(rawText)
+    }
+
+    func formatProgress(
+        doneBytes: UInt64,
+        totalBytes: UInt64,
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> RustMobileFormattedProgress? {
+        inner.formatProgress(
+            doneBytes: doneBytes,
+            totalBytes: totalBytes,
+            preferredLanguages: preferredLanguages,
+            numericLocale: numericLocale
+        )
+    }
+
+    func validateServerURL(_ rawURL: String) -> RustMobileServerURLValidation? {
+        inner.validateServerURL(rawURL)
+    }
+
+    func codeSuggestions(partialInput: String, maxResults: UInt32) -> RustMobileCodeSuggestions? {
+        inner.codeSuggestions(partialInput: partialInput, maxResults: maxResults)
+    }
+
+    func formatMessage(
+        key: String,
+        args: [String: RustMobileMessageArg],
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> RustMobileFormattedMessage? {
+        inner.formatMessage(
+            key: key,
+            args: args,
+            preferredLanguages: preferredLanguages,
+            numericLocale: numericLocale
+        )
+    }
+
+    func inspectSendText(
+        _ rawText: String,
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> RustMobileSendTextInspection? {
+        inner.inspectSendText(
+            rawText,
+            preferredLanguages: preferredLanguages,
+            numericLocale: numericLocale
+        )
+    }
+
+    func startSendFiles(
+        paths: [String],
+        config: RustMobileTransferConfig,
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> UInt64 {
+        inner.startSendFiles(
+            paths: paths,
+            config: config,
+            preferredLanguages: preferredLanguages,
+            numericLocale: numericLocale
+        )
+    }
+
+    func startSendText(
+        text: String,
+        config: RustMobileTransferConfig,
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> UInt64 {
+        inner.startSendText(
+            text: text,
+            config: config,
+            preferredLanguages: preferredLanguages,
+            numericLocale: numericLocale
+        )
+    }
+
+    func startReceive(
+        codeOrLink: String,
+        config: RustMobileTransferConfig,
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> UInt64 {
+        lock.lock()
+        receiveCalls += 1
+        lock.unlock()
+        return inner.startReceive(
+            codeOrLink: codeOrLink,
+            config: config,
+            preferredLanguages: preferredLanguages,
+            numericLocale: numericLocale
+        )
+    }
+
+    func acceptOffer(handle: UInt64, destDir: String?) -> Int32 {
+        inner.acceptOffer(handle: handle, destDir: destDir)
+    }
+
+    func declineOffer(handle: UInt64) -> Int32 {
+        inner.declineOffer(handle: handle)
+    }
+
+    func stopSession(handle: UInt64) -> Int32 {
+        inner.stopSession(handle: handle)
+    }
+
+    func pollEvents(handle: UInt64) -> [RustMobileSessionEvent] {
+        inner.pollEvents(handle: handle)
+    }
+
+    func destroySession(handle: UInt64) -> Int32 {
+        inner.destroySession(handle: handle)
+    }
 }
 
 private final class MockBackgroundTask: BackgroundTaskCompletable, @unchecked Sendable {
@@ -403,7 +1164,7 @@ struct BackgroundTransferLifecycleTests {
         capturedExpiration?()
 
         for _ in 0..<50 {
-            if !mockTask.recordedCompletions.isEmpty { break }
+            if !mockTask.recordedCompletions.isEmpty, case .failed = model.phase { break }
             try? await Task.sleep(for: .milliseconds(5))
         }
 
@@ -535,10 +1296,57 @@ private final class MockSessionBridge: MobileBridgeProtocol, @unchecked Sendable
         live.parseShareManifest(manifestJSON: manifestJSON, appGroupRoot: appGroupRoot)
     }
     func parseCheckpoint(checkpointJSON: String) -> RustMobileCheckpoint? { live.parseCheckpoint(checkpointJSON: checkpointJSON) }
+    func buildCheckpointJSON(
+        direction: String,
+        doneBytes: UInt64,
+        totalBytes: UInt64,
+        expiredBySystem: Bool,
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> String? {
+        live.buildCheckpointJSON(
+            direction: direction,
+            doneBytes: doneBytes,
+            totalBytes: totalBytes,
+            expiredBySystem: expiredBySystem,
+            preferredLanguages: preferredLanguages,
+            numericLocale: numericLocale
+        )
+    }
     func sanitizeFilename(_ rawName: String) -> RustMobileSanitizedFilename? { live.sanitizeFilename(rawName) }
     func sanitizeText(_ rawText: String) -> RustMobileSanitizedText? { live.sanitizeText(rawText) }
     func formatProgress(doneBytes: UInt64, totalBytes: UInt64, preferredLanguages: [String], numericLocale: String?) -> RustMobileFormattedProgress? {
         live.formatProgress(doneBytes: doneBytes, totalBytes: totalBytes, preferredLanguages: preferredLanguages, numericLocale: numericLocale)
+    }
+    func validateServerURL(_ rawURL: String) -> RustMobileServerURLValidation? {
+        live.validateServerURL(rawURL)
+    }
+    func codeSuggestions(partialInput: String, maxResults: UInt32) -> RustMobileCodeSuggestions? {
+        live.codeSuggestions(partialInput: partialInput, maxResults: maxResults)
+    }
+    func formatMessage(
+        key: String,
+        args: [String: RustMobileMessageArg],
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> RustMobileFormattedMessage? {
+        live.formatMessage(
+            key: key,
+            args: args,
+            preferredLanguages: preferredLanguages,
+            numericLocale: numericLocale
+        )
+    }
+    func inspectSendText(
+        _ rawText: String,
+        preferredLanguages: [String],
+        numericLocale: String?
+    ) -> RustMobileSendTextInspection? {
+        live.inspectSendText(
+            rawText,
+            preferredLanguages: preferredLanguages,
+            numericLocale: numericLocale
+        )
     }
 
     private func allocateHandle() -> UInt64 {
@@ -588,12 +1396,16 @@ struct IOSAppModelStateMachineTests {
     func universalLinkResetsFinishedPhase() throws {
         let model = IOSAppModel(bridge: MockSessionBridge(), registerBackgroundTasks: false)
         model.phase = .finished(
+            isSending: false,
+            isText: false,
+            headline: "Received and verified",
             message: "Done",
-            receivedText: nil,
-            fullReceivedText: nil,
+            rawText: nil,
+            sanitizedText: nil,
             textShortened: false,
+            textHadHiddenControls: false,
             filesFailed: 0,
-            placedFiles: []
+            savedPaths: []
         )
         let link = try #require(URL(string: "https://totaldrop.app/r#7-harbor-rocket"))
         model.handleUniversalLink(link)
@@ -684,8 +1496,11 @@ struct IOSAppModelStateMachineTests {
                 bytes: 0,
                 formattedBytes: "0 B",
                 isText: true,
+                headline: "",
+                summaryLine: "",
                 savedTo: nil,
                 placed: [],
+                placedPaths: [],
                 receivedText: nil,
                 sanitizedText: nil,
                 textShortened: false,
@@ -716,8 +1531,11 @@ struct IOSAppModelStateMachineTests {
                 bytes: 20_001,
                 formattedBytes: "20 KB",
                 isText: true,
+                headline: "Text received and verified",
+                summaryLine: "20 KB",
                 savedTo: nil,
                 placed: [],
+                placedPaths: [],
                 receivedText: fullText,
                 sanitizedText: preview,
                 textShortened: true,
@@ -729,7 +1547,7 @@ struct IOSAppModelStateMachineTests {
             if case .finished = textModel.phase { break }
             try? await Task.sleep(for: .milliseconds(10))
         }
-        guard case .finished(_, let shown, let full, let shortened, let failed, _) = textModel.phase else {
+        guard case .finished(_, _, _, _, let full, let shown, let shortened, _, let failed, _) = textModel.phase else {
             Issue.record("Expected .finished, got \(textModel.phase)")
             return
         }

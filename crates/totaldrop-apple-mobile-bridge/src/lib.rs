@@ -21,10 +21,14 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use totaldrop_core::{
-    Error as CoreError, IncomingOffer, PathOptions, PreparedSend, ReceiveOptions, SendOptions, Stop,
+    Error as CoreError, IncomingOffer, MAX_TEXT, PathOptions, PreparedSend, ReceiveOptions,
+    SendOptions, Stop,
 };
 use totaldrop_l10n::{Arg, Domain, Strings};
-use totaldrop_proto::{SafePath, TransferCode, chunk_count, limits, validate_path};
+use totaldrop_proto::{
+    SafePath, TransferCode, ascii_digits, chunk_count, english_word, limits,
+    strip_invisible_format, validate_path,
+};
 
 pub mod handoff;
 
@@ -679,10 +683,32 @@ impl AppleMobileL10n {
         totaldrop_l10n::needs_english(self.strings.tag(), key)
     }
 
+    /// Whether the negotiated locale contains any unreviewed draft strings.
+    #[must_use]
+    pub fn is_draft(&self) -> bool {
+        self.strings.is_draft() || totaldrop_l10n::has_drafts(self.strings.tag())
+    }
+
     /// Looks up a parameterless localized string.
     #[must_use]
     pub fn text(&self, key: &str) -> String {
         self.strings.get(key, &[])
+    }
+
+    /// Formats a parameterized ICU message, returning the formatted text and
+    /// whether the critical-string English fallback applied (`l10n/status.json`).
+    #[must_use]
+    pub fn format_message(&self, key: &str, args: &[(&str, Arg<'_>)]) -> (String, bool) {
+        let needs_en = self.key_needs_english(key);
+        let text = self.strings.get(key, args);
+        (text, needs_en)
+    }
+
+    /// Formats the localized application version label (`settingsVersion`).
+    #[must_use]
+    pub fn format_version(&self, version: &str) -> String {
+        self.strings
+            .get("settingsVersion", &[("version", Arg::Text(version))])
     }
 
     /// Resolves `key` together with Dynamic Type layout directives up to `accessibility5`.
@@ -722,6 +748,159 @@ impl AppleMobileL10n {
             ),
             None => (revealed, false, had_hidden),
         }
+    }
+}
+
+/// Inspection summary for outbound inline text before starting a send session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendTextInspection {
+    /// UTF-8 byte length of the outbound text.
+    pub byte_len: u64,
+    /// Protocol limit in bytes ([`totaldrop_core::MAX_TEXT`], 1 MiB).
+    pub max_bytes: u64,
+    /// Whether the text is empty.
+    pub is_empty: bool,
+    /// Whether `byte_len` exceeds `max_bytes`.
+    pub too_long: bool,
+    /// Whether hidden control or Bidi formatting characters were detected.
+    pub has_hidden_controls: bool,
+    /// Whether `preview` was shortened to [`MAX_INLINE_TEXT_CHARS`].
+    pub shortened: bool,
+    /// Safe display preview with hidden controls revealed.
+    pub preview: String,
+    /// Regionally formatted size of `byte_len`.
+    pub formatted_size: String,
+    /// Regionally formatted maximum allowed text size.
+    pub formatted_limit: String,
+    /// Localized error notice when `too_long` is true (`sendTextTooLong`).
+    pub too_long_message: Option<String>,
+}
+
+/// Inspects outbound text against [`totaldrop_core::MAX_TEXT`], revealing hidden
+/// Bidi/control code points and computing localized byte limits.
+#[must_use]
+pub fn inspect_send_text(raw: &str, l10n: &AppleMobileL10n) -> SendTextInspection {
+    let byte_len = u64::try_from(raw.len()).unwrap_or(u64::MAX);
+    let max_bytes = MAX_TEXT;
+    let is_empty = raw.is_empty();
+    let too_long = byte_len > max_bytes;
+    let (preview, shortened, has_hidden_controls) = l10n.sanitize_received_text(raw);
+    let formatted_size = l10n.format_bytes(byte_len);
+    let formatted_limit = l10n.format_bytes(max_bytes);
+    let too_long_message = if too_long {
+        Some(
+            l10n.format_message("sendTextTooLong", &[("size", Arg::Text(&formatted_limit))])
+                .0,
+        )
+    } else {
+        None
+    };
+    SendTextInspection {
+        byte_len,
+        max_bytes,
+        is_empty,
+        too_long,
+        has_hidden_controls,
+        shortened,
+        preview,
+        formatted_size,
+        formatted_limit,
+        too_long_message,
+    }
+}
+
+/// BIP-39 word autocomplete suggestions for the iOS Receive code field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeSuggestions {
+    /// Leading normalized prefix before the word currently being typed (for example `"7-harbor-"`).
+    pub completed_prefix: String,
+    /// Lowercase ASCII prefix being completed (for example `"ro"`).
+    pub word_prefix: String,
+    /// Matching English BIP-39 words from [`totaldrop_proto::english_word`].
+    pub suggestions: Vec<String>,
+}
+
+/// Maximum number of BIP-39 words in the TotalDrop wordlist (`0..2048`).
+const BIP39_WORD_COUNT: u16 = 2048;
+
+/// Suggests English BIP-39 words for the active word slot of a partially typed
+/// transfer code (for example `"7-har"` or `"7-harbor-ro"`).
+///
+/// Suggestions are emitted only after a valid numeric nameplate followed by `-`
+/// or whitespace and at least one ASCII letter, up to three words total.
+#[must_use]
+pub fn suggest_code_words(partial_input: &str, max_results: usize) -> CodeSuggestions {
+    let empty = CodeSuggestions {
+        completed_prefix: String::new(),
+        word_prefix: String::new(),
+        suggestions: Vec::new(),
+    };
+    let limit = max_results.clamp(1, 20);
+    let stripped = strip_invisible_format(partial_input);
+    let normalized = ascii_digits(&stripped);
+    let trimmed_start = normalized.trim_start();
+    if trimmed_start.is_empty() {
+        return empty;
+    }
+
+    let trailing_sep = trimmed_start
+        .chars()
+        .last()
+        .is_some_and(|c| c == '-' || c.is_whitespace());
+    if trailing_sep {
+        return empty;
+    }
+
+    let parts: Vec<&str> = trimmed_start
+        .split(|c: char| c == '-' || c.is_whitespace())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    // Need at least nameplate + active word, and at most nameplate + 3 words.
+    if parts.len() < 2 || parts.len() > 4 {
+        return empty;
+    }
+    let Some((first, rest)) = parts.split_first() else {
+        return empty;
+    };
+    if first.is_empty()
+        || !first.bytes().all(|b| b.is_ascii_digit())
+        || first.parse::<u32>().is_err()
+    {
+        return empty;
+    }
+    let Some((active_raw, completed_words)) = rest.split_last() else {
+        return empty;
+    };
+    let word_prefix = active_raw.to_ascii_lowercase();
+    if word_prefix.is_empty() || !word_prefix.bytes().all(|b| b.is_ascii_lowercase()) {
+        return empty;
+    }
+
+    let mut completed_prefix = String::from(*first);
+    completed_prefix.push('-');
+    for w in completed_words {
+        completed_prefix.push_str(&w.to_ascii_lowercase());
+        completed_prefix.push('-');
+    }
+
+    let mut suggestions = Vec::new();
+    for idx in 0..BIP39_WORD_COUNT {
+        let Some(word) = english_word(idx) else {
+            break;
+        };
+        if word.starts_with(&word_prefix) {
+            suggestions.push(word.to_owned());
+            if suggestions.len() >= limit {
+                break;
+            }
+        }
+    }
+
+    CodeSuggestions {
+        completed_prefix,
+        word_prefix,
+        suggestions,
     }
 }
 
@@ -799,11 +978,38 @@ impl Default for MobileTransferConfig {
 }
 
 impl MobileTransferConfig {
+    /// Validates and normalizes a rendezvous or relay server URL through
+    /// [`totaldrop_core::relay::check_url`] (`wss://`, or loopback `ws://` for
+    /// tests), rejecting non-printable ASCII and control characters.
+    ///
+    /// # Errors
+    ///
+    /// Returns a static error reason when `raw` is empty, contains disallowed
+    /// characters, or fails `totaldrop_core::relay::check_url`.
+    pub fn validate_server_url(raw: &str) -> Result<String, &'static str> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err("server URL must not be empty");
+        }
+        if !trimmed.bytes().all(|b| (0x21..=0x7E).contains(&b)) {
+            return Err("server URL must contain only printable ASCII characters");
+        }
+        totaldrop_core::relay::check_url(trimmed)
+            .map_err(|_| "server URL must start with wss://")?;
+        Ok(trimmed.to_owned())
+    }
+
+    /// Whether `raw` is a valid rendezvous or relay server URL.
+    #[must_use]
+    pub fn is_valid_server_url(raw: &str) -> bool {
+        Self::validate_server_url(raw).is_ok()
+    }
+
     /// Builds [`totaldrop_core::SendOptions`].
     #[must_use]
     pub fn send_options(&self) -> SendOptions {
         SendOptions {
-            server: self.server.clone(),
+            server: self.server.trim().to_owned(),
             words: if self.stronger_code { 3 } else { 2 },
             paths: self.path_options(),
         }
@@ -813,15 +1019,15 @@ impl MobileTransferConfig {
     #[must_use]
     pub fn receive_options(&self) -> ReceiveOptions {
         ReceiveOptions {
-            server: self.server.clone(),
+            server: self.server.trim().to_owned(),
             paths: self.path_options(),
         }
     }
 
     fn path_options(&self) -> PathOptions {
         PathOptions {
-            relay: self.relay.clone(),
-            stun: self.stun.clone(),
+            relay: self.relay.trim().to_owned(),
+            stun: self.stun.trim().to_owned(),
             relay_only: self.privacy_mode,
             gateway: if self.privacy_mode {
                 totaldrop_core::portmap::Gateway::Off
@@ -1188,5 +1394,94 @@ mod tests {
         let (headline, cause, _) = localize_mobile_error(&CoreError::PeerLeft, true, &l10n);
         assert!(headline.contains("left"));
         assert!(cause.is_none());
+    }
+
+    #[test]
+    fn server_url_validation_enforces_wss_or_loopback_and_printable_ascii() {
+        assert_eq!(
+            MobileTransferConfig::validate_server_url("  wss://rendezvous.example/v0  "),
+            Ok("wss://rendezvous.example/v0".to_owned())
+        );
+        assert!(MobileTransferConfig::is_valid_server_url(
+            "ws://127.0.0.1:8787"
+        ));
+        assert!(!MobileTransferConfig::is_valid_server_url(""));
+        assert!(!MobileTransferConfig::is_valid_server_url(
+            "ws://remote.example:8787"
+        ));
+        assert!(!MobileTransferConfig::is_valid_server_url(
+            "https://rendezvous.example"
+        ));
+        assert!(!MobileTransferConfig::is_valid_server_url(
+            "wss://rendezvous.example/\u{202E}evil"
+        ));
+        assert!(!MobileTransferConfig::is_valid_server_url(
+            "wss://rendezvous.example/has space"
+        ));
+    }
+
+    #[test]
+    fn bip39_code_suggestions_complete_words_after_nameplate() {
+        let first = suggest_code_words("7-har", 8);
+        assert_eq!(first.completed_prefix, "7-");
+        assert_eq!(first.word_prefix, "har");
+        assert!(first.suggestions.contains(&"harbor".to_owned()));
+
+        let second = suggest_code_words("\u{0667} harbor RO", 5);
+        assert_eq!(second.completed_prefix, "7-harbor-");
+        assert_eq!(second.word_prefix, "ro");
+        assert!(second.suggestions.len() <= 5);
+        assert!(second.suggestions.iter().all(|w| w.starts_with("ro")));
+
+        // Trailing separator or no active word returns empty suggestions.
+        assert!(suggest_code_words("7-", 8).suggestions.is_empty());
+        assert!(suggest_code_words("harbor", 8).suggestions.is_empty());
+        // Beyond 3 words (4th word slot) returns empty suggestions.
+        assert!(
+            suggest_code_words("7-harbor-rocket-apple-ba", 8)
+                .suggestions
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn send_text_inspection_checks_byte_limit_bidi_and_shortening() {
+        let l10n = en_l10n();
+        let small = inspect_send_text("hello\u{202E}world", &l10n);
+        assert!(!small.is_empty);
+        assert!(!small.too_long);
+        assert!(small.has_hidden_controls);
+        assert!(!small.shortened);
+        assert!(small.preview.contains("<U+202E>"));
+        assert!(small.too_long_message.is_none());
+
+        let over = "a".repeat(usize::try_from(MAX_TEXT).unwrap() + 1);
+        let big = inspect_send_text(&over, &l10n);
+        assert!(big.too_long);
+        assert!(big.shortened);
+        assert_eq!(big.preview.chars().count(), MAX_INLINE_TEXT_CHARS);
+        assert!(big.too_long_message.is_some());
+    }
+
+    #[test]
+    fn format_message_handles_icu_plurals_and_critical_security_fallback() {
+        let en = en_l10n();
+        let (one, needs_en) = en.format_message("sendDoneBody", &[("count", Arg::Count(1))]);
+        assert!(!needs_en);
+        assert_eq!(one, "The file arrived intact.");
+
+        let (three, _) = en.format_message("sendDoneBody", &[("count", Arg::Count(3))]);
+        assert_eq!(three, "All 3 files arrived intact.");
+
+        let tr = AppleMobileL10n::from_apple_preferences(&["tr-TR".to_owned()], Some("tr_TR"));
+        let (tr_ver, _) = tr.format_message("settingsVersion", &[("version", Arg::Text("0.3.0"))]);
+        assert!(tr_ver.contains("0.3.0"));
+        assert_eq!(tr.format_version("0.3.0"), tr_ver);
+
+        // Arabic is unreviewed in status.json, so critical keys fall back to English.
+        let ar = AppleMobileL10n::from_apple_preferences(&["ar-SA".to_owned()], Some("ar_SA"));
+        let (ar_accept, ar_needs_en) = ar.format_message("receiveAccept", &[]);
+        assert!(ar_needs_en);
+        assert_eq!(ar_accept, "Accept");
     }
 }

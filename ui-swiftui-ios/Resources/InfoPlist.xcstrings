@@ -1,0 +1,438 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSCameraUsageDescription": {
+      "comment": "iOS camera permission prompt when scanning a transfer QR code (ADR 0008)",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "يستخدم TotalDrop الكاميرا فقط عندما تمسح رمز QR للنقل."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "আপনি যখন ট্রান্সফার QR কোড স্ক্যান করেন, কেবল তখনই TotalDrop ক্যামেরা ব্যবহার করে।"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop používá kameru pouze tehdy, když skenujete QR kód pro přenos."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop bruger kun kameraet, når du scanner en QR-kode til overførsel."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop verwendet die Kamera nur, wenn du einen QR-Code für eine Übertragung scannst."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Το TotalDrop χρησιμοποιεί την κάμερα μόνο όταν σαρώνετε έναν κωδικό QR μεταφοράς."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TotalDrop uses the camera only when you scan a transfer QR code."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop solo usa la cámara cuando escaneas un código QR de transferencia."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop تنها زمانی از دوربین استفاده می‌کند که کد QR انتقال را اسکن می‌کنید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop käyttää kameraa vain, kun skannaat siirron QR-koodin."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop utilise la caméra uniquement lorsque vous scannez un code QR de transfert."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop משתמש במצלמה רק כשאתה סורק קוד QR להעברה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop कैमरे का उपयोग केवल तब करता है जब आप ट्रांसफ़र QR कोड स्कैन करते हैं।"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "A TotalDrop csak akkor használja a kamerát, amikor átviteli QR-kódot olvasol be."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop hanya menggunakan kamera saat Anda memindai kode QR transfer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop utilizza la fotocamera solo quando scansioni un codice QR di trasferimento."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDropは転送用のQRコードをスキャンするときにのみカメラを使用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop은 전송 QR 코드를 스캔할 때만 카메라를 사용합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop hanya menggunakan kamera apabila anda mengimbas kod QR pemindahan."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop bruker bare kameraet når du skanner en QR-kode for overføring."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop gebruikt de camera alleen wanneer je een QR-code voor een overdracht scant."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop używa aparatu tylko wtedy, gdy skanujesz kod QR transferu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "O TotalDrop usa a câmera apenas quando você escaneia um código QR de transferência."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "O TotalDrop utiliza a câmara apenas quando lê um código QR de transferência."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop folosește camera doar atunci când scanezi un cod QR de transfer."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop использует камеру только при сканировании QR-кода для передачи."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop använder bara kameran när du skannar en QR-kod för överföring."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop hutumia kamera tu unapochanganua msimbo wa QR wa uhamisho."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop ใช้กล้องเฉพาะเมื่อคุณสแกนคิวอาร์โค้ดสำหรับการถ่ายโอนเท่านั้น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TotalDrop kamerayı yalnızca aktarım QR kodunu taradığınızda kullanır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop використовує камеру лише під час сканування QR-коду передавання."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop کیمرہ صرف اس وقت استعمال کرتا ہے جب آپ ٹرانسفر QR کوڈ اسکین کرتے ہیں۔"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop chỉ sử dụng camera khi bạn quét mã QR truyền tệp."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop 仅在您扫描传输二维码时使用相机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop 僅在您掃描傳輸 QR 碼時使用相機。"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "comment": "iOS local network permission prompt for direct encrypted LAN transfers (ADR 0008)",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "يتصل TotalDrop مباشرة بالأجهزة القريبة على شبكتك المحلية لتبقى عمليات النقل المشفرة سريعة وخاصة."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "এনক্রিপ্টেড ট্রান্সফার দ্রুত ও গোপন রাখতে TotalDrop আপনার লোকাল নেটওয়ার্কের কাছাকাছি ডিভাইসগুলোর সাথে সরাসরি সংযুক্ত হয়।"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop se připojuje přímo k blízkým zařízením ve vaší místní síti, aby šifrované přenosy zůstaly rychlé a soukromé."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop opretter direkte forbindelse til enheder i nærheden på dit lokale netværk, så krypterede overførsler forbliver hurtige og private."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop verbindet sich direkt mit Geräten in deinem lokalen Netzwerk, damit verschlüsselte Übertragungen schnell und privat bleiben."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Το TotalDrop συνδέεται απευθείας με κοντινές συσκευές στο τοπικό σας δίκτυο, ώστε οι κρυπτογραφημένες μεταφορές να παραμένουν γρήγορες και ιδιωτικές."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TotalDrop connects directly to nearby devices on your local network so encrypted transfers stay fast and private."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop se conecta directamente a los dispositivos cercanos en tu red local para que las transferencias cifradas sean rápidas y privadas."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop به‌طور مستقیم به دستگاه‌های نزدیک در شبکه محلی شما متصل می‌شود تا انتقال‌های رمزنگاری‌شده سریع و خصوصی بمانند."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop yhdistää suoraan lähiverkkosi läheisiin laitteisiin, jotta salatut siirrot pysyvät nopeina ja yksityisinä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop se connecte directement aux appareils proches sur votre réseau local afin que les transferts chiffrés restent rapides et privés."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop מתחבר ישירות למכשירים סמוכים ברשת המקומית שלך כדי שהעברות מוצפנות יישארו מהירות ופרטיות."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "एन्क्रिप्टेड ट्रांसफ़र को तेज़ और निजी रखने के लिए TotalDrop आपके लोकल नेटवर्क पर पास के डिवाइस से सीधे जुड़ता है।"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "A TotalDrop közvetlenül kapcsolódik a helyi hálózatodon lévő közeli eszközökhöz, hogy a titkosított átvitelek gyorsak és privátak maradjanak."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop terhubung langsung ke perangkat terdekat di jaringan lokal Anda agar transfer terenkripsi tetap cepat dan pribadi."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop si connette direttamente ai dispositivi vicini sulla tua rete locale affinché i trasferimenti crittografati restino veloci e privati."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDropは暗号化された転送を高速かつプライベートに保つため、ローカルネットワーク上の近くのデバイスに直接接続します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop은 암호화된 전송을 빠르고 비공개로 유지하기 위해 로컬 네트워크의 가까운 기기에 직접 연결합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop bersambung terus ke peranti berdekatan pada rangkaian tempatan anda supaya pemindahan tersulit kekal pantas dan peribadi."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop kobler direkte til enheter i nærheten på det lokale nettverket ditt slik at krypterte overføringer forblir raske og private."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop maakt rechtstreeks verbinding met apparaten in de buurt op je lokale netwerk zodat versleutelde overdrachten snel en privé blijven."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop łączy się bezpośrednio z pobliskimi urządzeniami w Twojej sieci lokalnej, aby szyfrowane transfery były szybkie i prywatne."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "O TotalDrop conecta-se diretamente a dispositivos próximos na sua rede local para que transferências criptografadas permaneçam rápidas e privadas."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "O TotalDrop liga-se diretamente a dispositivos próximos na sua rede local para que as transferências encriptadas permaneçam rápidas e privadas."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop se conectează direct la dispozitivele din apropiere din rețeaua ta locală, astfel încât transferurile criptate să rămână rapide și private."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop подключается напрямую к ближайшим устройствам в вашей локальной сети, чтобы зашифрованные передачи оставались быстрыми и приватными."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop ansluter direkt till närliggande enheter på ditt lokala nätverk så att krypterade överföringar förblir snabba och privata."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop huunganisha moja kwa moja na vifaa vilivyo karibu kwenye mtandao wako wa karibu ili uhamisho uliosimbwa uendelee kuwa wa haraka na wa faragha."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop เชื่อมต่อโดยตรงกับอุปกรณ์ใกล้เคียงบนเครือข่ายท้องถิ่นของคุณ เพื่อให้การถ่ายโอนที่เข้ารหัสยังคงรวดเร็วและเป็นส่วนตัว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TotalDrop, şifreli aktarımların hızlı ve gizli kalması için yerel ağınızdaki yakındaki cihazlara doğrudan bağlanır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop підключається напряму до пристроїв поруч у вашій локальній мережі, щоб зашифровані передавання залишалися швидкими та приватними."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop خفیہ کردہ ٹرانسفرز کو تیز اور نجی رکھنے کے لیے آپ کے مقامی نیٹ ورک پر قریبی آلات سے براہِ راست جڑتا ہے۔"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop kết nối trực tiếp với các thiết bị lân cận trên mạng cục bộ của bạn để việc truyền tệp được mã hóa luôn nhanh và riêng tư."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop 会直接连接到您本地网络上的附近设备，以确保加密传输既快速又私密。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "TotalDrop 會直接連線到您區域網路上的附近裝置，讓加密傳輸保持快速且私密。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
