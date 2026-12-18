@@ -74,16 +74,30 @@ public final class LiveUserNotificationService: TransferNotificationDelivering {
 
     public init() {}
 
+    /// `UNUserNotificationCenter.current()` asserts and raises an uncatchable
+    /// `NSInternalInconsistencyException` (`bundleProxyForCurrentProcess is nil`)
+    /// when executed outside an `.app` or `.appex` bundle (for example, inside
+    /// Xcode's SwiftPM `xctest` agent host on iOS Simulator).
+    private static var canAccessSystemNotificationCenter: Bool {
+        let ext = Bundle.main.bundleURL.pathExtension
+        guard ext == "app" || ext == "appex" else {
+            return false
+        }
+        return !(Bundle.main.bundleIdentifier ?? "").isEmpty
+    }
+
     public func requestAuthorizationIfNeeded() {
         guard !didRequestAuth else { return }
         didRequestAuth = true
         #if canImport(UserNotifications)
+        guard Self.canAccessSystemNotificationCenter else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         #endif
     }
 
     public func deliver(_ payload: TransferNotificationPayload) {
         #if canImport(UserNotifications)
+        guard Self.canAccessSystemNotificationCenter else { return }
         let content = UNMutableNotificationContent()
         content.title = payload.title
         content.body = payload.body
