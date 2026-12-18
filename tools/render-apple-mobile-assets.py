@@ -2,13 +2,15 @@
 # SPDX-FileCopyrightText: 2026 The TotalDrop Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Deterministic pure-stdlib generator and verifier for TotalDrop iOS & tvOS Kose icons.
+"""Deterministic pure-stdlib generator and verifier for TotalDrop iOS & tvOS Beam Drop icons.
 
-Renders the canonical Kose brand geometry (`M55 15H97V57A42 42 0 1 1 55 15Z`,
-ADR 0012) over the full-bleed TotalDrop violet gradient into strictly opaque
-RGB PNG assets (PNG color type 2, zero alpha channel — required by Apple App
-Store Connect for iOS and tvOS icons):
+Renders the canonical Monochrome Ink Beam Drop geometry (ADR 0030:
+`M56.00 13.00L77.39 34.39L28.12 83.66A35.00 35.00 0 0 1 31.25 37.75ZM83.88 41.34A35.00 35.00 0 0 1 34.84 90.38Z`,
+Chalk White `#F2F4F8` on solid Obsidian Ink `#14161D`) into strictly opaque RGB
+PNG assets (PNG color type 2, zero alpha channel — required by Apple App Store
+Connect for iOS and tvOS icons):
   - ui-swiftui-ios/Resources/AppIcon-1024.png (1024x1024 opaque RGB)
+  - ui-swiftui-ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png (1024x1024 opaque RGB)
   - ui-swiftui-tvos/Resources/AppIcon-tvOS-1280x768.png (1280x768 opaque RGB)
 
 Zero third-party dependencies (runs identically on Linux and macOS CI runners).
@@ -21,6 +23,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import math
 import struct
 import sys
 import zlib
@@ -28,22 +31,29 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 IOS_ICON_PATH = REPO_ROOT / "ui-swiftui-ios" / "Resources" / "AppIcon-1024.png"
+IOS_XCASSETS_ICON_PATH = (
+    REPO_ROOT
+    / "ui-swiftui-ios"
+    / "Resources"
+    / "Assets.xcassets"
+    / "AppIcon.appiconset"
+    / "AppIcon-1024.png"
+)
 TVOS_ICON_PATH = REPO_ROOT / "ui-swiftui-tvos" / "Resources" / "AppIcon-tvOS-1280x768.png"
 
-# Canonical Kose SVG mark geometry (112x112 viewBox) and brand palette (ADR 0012).
+# Canonical Beam Drop geometry (112x112 viewBox) and Monochrome Ink palette (ADR 0030).
 VIEWBOX = 112.0
-CIRCLE_CX = 55.0
-CIRCLE_CY = 57.0
-CIRCLE_R = 42.0
-CORNER_X_MIN = 55.0
-CORNER_X_MAX = 97.0
-CORNER_Y_MIN = 15.0
-CORNER_Y_MAX = 57.0
+BELLY_CX = 56.0
+BELLY_CY = 62.5
+BELLY_R = 35.0
+APEX_Y = 13.0
+TANGENT_Y = 37.75
+BEAM_SUM = 118.5
+BEAM_HALF_SUM_DELTA = (9.5 * math.sqrt(2.0)) * 0.5  # 6.7175144...
 
-# Brand colors (sRGB)
-VIOLET_TOP = (0x7B, 0x58, 0xEC)
-VIOLET_BOT = (0x5D, 0x3B, 0xCE)
-PAPER_RGB = (0xF4, 0xF2, 0xFB)
+# Monochrome Ink palette (ADR 0030, sRGB)
+OBSIDIAN_INK_RGB = (0x14, 0x16, 0x1D)
+CHALK_WHITE_RGB = (0xF2, 0xF4, 0xF8)
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PNG_COLOR_TYPE_RGB = 2
@@ -70,12 +80,12 @@ def encode_rgb_png(width: int, height: int, rgb_rows: list[bytes]) -> bytes:
     )
 
 
-def render_kose_rgb_png(width: int, height: int, mark_fraction: float) -> bytes:
-    """Analytically render the Kose mark onto a full-bleed opaque RGB gradient canvas.
+def render_beam_drop_rgb_png(width: int, height: int, mark_fraction: float) -> bytes:
+    """Analytically render the ADR 0030 Beam Drop mark onto an Obsidian Ink RGB canvas.
 
-    Uses fast bounding-box culling outside the mark footprint and 2x2 analytical
-    supersampling only along the mark area so pure-Python rendering completes in
-    under a second while remaining crisp and byte-deterministic.
+    Uses bounding-box culling outside the droplet footprint and 2x2 analytical
+    supersampling along the droplet silhouette and 45-degree negative-space beam
+    so pure-Python rendering completes in under a second and is byte-deterministic.
     """
     ss = 2
     inv_ss = 1.0 / ss
@@ -86,73 +96,67 @@ def render_kose_rgb_png(width: int, height: int, mark_fraction: float) -> bytes:
     mark_span = min(width, height) * mark_fraction
     scale_to_vb = VIEWBOX / mark_span
     vb_half = VIEWBOX * 0.5
-    r_sq = CIRCLE_R * CIRCLE_R
+    r_sq = BELLY_R * BELLY_R
 
-    # Conservative pixel bounding box of the mark (with 2px margin for antialiasing).
-    vb_min = min(CIRCLE_CX - CIRCLE_R, CORNER_X_MIN)
-    vb_max = max(CIRCLE_CX + CIRCLE_R, CORNER_X_MAX)
-    y_vb_min = min(CIRCLE_CY - CIRCLE_R, CORNER_Y_MIN)
-    y_vb_max = max(CIRCLE_CY + CIRCLE_R, CORNER_Y_MAX)
+    # Conservative pixel bounding box of the droplet (with 2px AA margin).
+    x_vb_min = BELLY_CX - BELLY_R
+    x_vb_max = BELLY_CX + BELLY_R
+    y_vb_min = APEX_Y
+    y_vb_max = BELLY_CY + BELLY_R
 
-    x_start = max(0, int(cx + (vb_min - vb_half) / scale_to_vb) - 2)
-    x_end = min(width, int(cx + (vb_max - vb_half) / scale_to_vb) + 3)
+    x_start = max(0, int(cx + (x_vb_min - vb_half) / scale_to_vb) - 2)
+    x_end = min(width, int(cx + (x_vb_max - vb_half) / scale_to_vb) + 3)
     y_start = max(0, int(cy + (y_vb_min - vb_half) / scale_to_vb) - 2)
     y_end = min(height, int(cy + (y_vb_max - vb_half) / scale_to_vb) + 3)
 
+    bg_r, bg_g, bg_b = OBSIDIAN_INK_RGB
+    fg_r, fg_g, fg_b = CHALK_WHITE_RGB
+    bg_pixel = bytes(OBSIDIAN_INK_RGB)
+    full_bg_row = bg_pixel * width
+
     rows: list[bytes] = []
-    inv_h = 1.0 / max(1, height - 1)
-
     for y in range(height):
-        ty = y * inv_h
-        bg_r = VIOLET_TOP[0] + (VIOLET_BOT[0] - VIOLET_TOP[0]) * ty
-        bg_g = VIOLET_TOP[1] + (VIOLET_BOT[1] - VIOLET_TOP[1]) * ty
-        bg_b = VIOLET_TOP[2] + (VIOLET_BOT[2] - VIOLET_TOP[2]) * ty
-
-        br = min(255, max(0, int(round(bg_r))))
-        bg = min(255, max(0, int(round(bg_g))))
-        bb = min(255, max(0, int(round(bg_b))))
-
-        bg_pixel = bytes((br, bg, bb))
         if y < y_start or y >= y_end:
-            rows.append(bg_pixel * width)
+            rows.append(full_bg_row)
             continue
 
-        row = bytearray(bg_pixel * width)
-        # Precompute y sub-samples for this scanline.
+        row = bytearray(full_bg_row)
         sub_y = []
         for sy in range(ss):
             py = y + (sy + 0.5) * inv_ss
             vy = (py - cy) * scale_to_vb + vb_half
-            dy = vy - CIRCLE_CY
-            sub_y.append((dy * dy, CORNER_Y_MIN <= vy <= CORNER_Y_MAX))
+            dy = vy - BELLY_CY
+            in_cone_y = APEX_Y <= vy <= TANGENT_Y
+            cone_half_w = vy - APEX_Y
+            sub_y.append((vy, dy * dy, in_cone_y, cone_half_w))
 
         for x in range(x_start, x_end):
             mark_hits = 0
             for sx in range(ss):
                 px = x + (sx + 0.5) * inv_ss
                 vx = (px - cx) * scale_to_vb + vb_half
-                dx = vx - CIRCLE_CX
+                dx = vx - BELLY_CX
+                dx_abs = abs(dx)
                 dx_sq = dx * dx
-                in_corner_x = CORNER_X_MIN <= vx <= CORNER_X_MAX
-                for dy_sq, in_corner_y in sub_y:
-                    if (in_corner_x and in_corner_y) or (dx_sq + dy_sq <= r_sq):
+                for vy, dy_sq, in_cone_y, cone_half_w in sub_y:
+                    in_droplet = (dx_sq + dy_sq <= r_sq) or (in_cone_y and dx_abs <= cone_half_w)
+                    if in_droplet and abs((vx + vy) - BEAM_SUM) > BEAM_HALF_SUM_DELTA:
                         mark_hits += 1
 
             if mark_hits == 0:
                 continue
 
+            off = x * 3
             if mark_hits == ss * ss:
-                off = x * 3
-                row[off] = PAPER_RGB[0]
-                row[off + 1] = PAPER_RGB[1]
-                row[off + 2] = PAPER_RGB[2]
+                row[off] = fg_r
+                row[off + 1] = fg_g
+                row[off + 2] = fg_b
             else:
                 cov = mark_hits * inv_samples
                 inv_cov = 1.0 - cov
-                off = x * 3
-                row[off] = min(255, max(0, int(round(bg_r * inv_cov + PAPER_RGB[0] * cov))))
-                row[off + 1] = min(255, max(0, int(round(bg_g * inv_cov + PAPER_RGB[1] * cov))))
-                row[off + 2] = min(255, max(0, int(round(bg_b * inv_cov + PAPER_RGB[2] * cov))))
+                row[off] = min(255, max(0, int(round(bg_r * inv_cov + fg_r * cov))))
+                row[off + 1] = min(255, max(0, int(round(bg_g * inv_cov + fg_g * cov))))
+                row[off + 2] = min(255, max(0, int(round(bg_b * inv_cov + fg_b * cov))))
 
         rows.append(bytes(row))
 
@@ -183,8 +187,9 @@ def verify_opaque_rgb_png(data: bytes, expected_w: int, expected_h: int, label: 
 
 
 ASSETS: tuple[tuple[Path, int, int, float], ...] = (
-    (IOS_ICON_PATH, 1024, 1024, 0.64),
-    (TVOS_ICON_PATH, 1280, 768, 0.56),
+    (IOS_ICON_PATH, 1024, 1024, 0.68),
+    (IOS_XCASSETS_ICON_PATH, 1024, 1024, 0.68),
+    (TVOS_ICON_PATH, 1280, 768, 0.60),
 )
 
 
@@ -198,7 +203,7 @@ def main() -> int:
     summaries: list[str] = []
     for path, width, height, mark_fraction in ASSETS:
         rel = path.relative_to(REPO_ROOT).as_posix()
-        expected = render_kose_rgb_png(width, height, mark_fraction)
+        expected = render_beam_drop_rgb_png(width, height, mark_fraction)
         verify_opaque_rgb_png(expected, width, height, rel)
 
         if args.write:
@@ -220,7 +225,7 @@ def main() -> int:
                 return 1
             summaries.append(f"{rel} ({width}x{height} opaque RGB, {len(actual)} bytes)")
 
-    verb = "wrote" if args.write else "apple-mobile Kose assets OK:"
+    verb = "wrote" if args.write else "apple-mobile Beam Drop assets OK:"
     print(f"{verb} " + "; ".join(summaries))
     return 0
 

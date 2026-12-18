@@ -1,0 +1,316 @@
+locale,appStoreConnectLocale,appStoreConnectSupported,rtl,reviewed,name,subtitle,promotionalText,keywords,supportUrl,privacyPolicyUrl,marketingUrl,description
+ar,ar-SA,True,True,False,TotalDrop,نقل الملفات,أي ملف، لأي شخص، في أي مكان. مشفّر بين الطرفين. بلا حساب ولا بريد إلكتروني ولا رقم هاتف.,"إرسال,استلام,مشاركة,نقل,ملفات,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"يرسل TotalDrop الملفات والمجلدات من جهاز إلى آخر بتشفير تام بين الطرفين. اختر الملفات وشارك رمزًا قصيرًا أو رمز QR، فيستلمها الجهاز الآخر. بلا حساب ولا بريد إلكتروني ولا رقم هاتف.
+
+• أربع كلمات تحقق تُظهر أن أحدًا لم يتدخل بينكما
+• يُتحقَّق من كل ملف عند وصوله، وتُحذف الملفات التالفة
+• مشفّر بين الطرفين. بلا حساب ولا بريد إلكتروني ولا رقم هاتف.
+
+يرى خادم الالتقاء وخادم الترحيل وخادم STUN التابع لـ Cloudflare عنوان IP الخاص بك، وكذلك الجهاز الآخر عند الاتصال المباشر (ما لم يكن وضع الخصوصية مفعّلًا). لا يرى أي منها أسماء الملفات أو محتواها أو المفاتيح، ولا تحتفظ خوادمنا بأي سجلات. تنتقل الملفات مباشرة بين الجهازين متى أمكن، وإلا فعبر خادم الترحيل؛ وهي مشفّرة بين الطرفين في الحالتين.
+
+TotalDrop مجاني ومفتوح المصدر، ويُموَّل بالتبرعات. مرخّص بموجب GPL-3.0-or-later."
+bn,,False,False,False,TotalDrop,ফাইল সরাসরি অন্য ডিভাইসে পাঠান,"যেকোনো ফাইল, যে কাউকে, যেকোনো জায়গায়। এন্ড-টু-এন্ড এনক্রিপ্টেড। কোনো অ্যাকাউন্ট, ইমেল বা ফোন নম্বর লাগে না।","পাঠান,গ্রহণ,শেয়ার,স্থানান্তর,ফাইল,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop এক ডিভাইস থেকে আরেক ডিভাইসে ফাইল ও ফোল্ডার পাঠায়, এন্ড-টু-এন্ড এনক্রিপ্টেড। ফাইল বেছে নিন, একটি ছোট কোড বা QR কোড শেয়ার করুন, আর অন্য ডিভাইস সেগুলো পেয়ে যাবে। কোনো অ্যাকাউন্ট, ইমেল বা ফোন নম্বর লাগে না।
+
+• যাচাইয়ের চারটি শব্দ দেখায় যে মাঝখানে কেউ নেই
+• পৌঁছানোর পর প্রতিটি ফাইল যাচাই করা হয়; নষ্ট ফাইল বাদ দেওয়া হয়
+• এন্ড-টু-এন্ড এনক্রিপ্টেড। কোনো অ্যাকাউন্ট, ইমেল বা ফোন নম্বর লাগে না।
+
+সংযোগকারী সার্ভার, রিলে সার্ভার ও Cloudflare-এর STUN সার্ভার আপনার IP ঠিকানা দেখে, আর সরাসরি সংযোগ হলে অন্য ডিভাইসও দেখে (গোপনীয়তা মোড চালু না থাকলে)। এদের কেউই ফাইলের নাম, বিষয়বস্তু বা কী দেখে না, আর আমাদের সার্ভার কোনো লগ রাখে না। সম্ভব হলে ফাইল সরাসরি ডিভাইসগুলোর মধ্যে যায়, না হলে রিলে সার্ভারের মধ্য দিয়ে; দুই ক্ষেত্রেই সেগুলো এন্ড-টু-এন্ড এনক্রিপ্টেড থাকে।
+
+TotalDrop বিনামূল্যে ও ওপেন সোর্স, অনুদানে চলে। লাইসেন্স GPL-3.0-or-later।"
+cs,cs,True,False,False,TotalDrop,Přenos souborů,"Jakýkoli soubor, komukoli, kamkoli. Koncové šifrování. Žádný účet, e-mail ani telefonní číslo.","poslat,přijmout,sdílet,přenos,soubory,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop posílá soubory a složky z jednoho zařízení do druhého, koncově šifrované. Vyberte soubory, sdílejte krátký kód nebo QR kód a druhé zařízení je přijme. Žádný účet, e-mail ani telefonní číslo.
+
+• Čtyři ověřovací slova ukážou, že mezi vámi nikdo není
+• Každý soubor se po doručení ověří; poškozené soubory se zahodí
+• Koncové šifrování. Žádný účet, e-mail ani telefonní číslo.
+
+Server pro navázání spojení, zprostředkující server a STUN server Cloudflare vidí vaši IP adresu, stejně jako druhé zařízení při přímém spojení (pokud není zapnutý režim soukromí). Žádný z nich nevidí názvy souborů, jejich obsah ani klíče a naše servery nevedou záznamy. Soubory jdou přímo mezi zařízeními, když to jde, jinak přes zprostředkující server; v obou případech jsou koncově šifrované.
+
+TotalDrop je zdarma a má otevřený zdrojový kód, financují ho dary. Licence GPL-3.0-or-later."
+da,da,True,False,False,TotalDrop,Filoverførsel,"Enhver fil, til alle, overalt. End-to-end-krypteret. Ingen konto, ingen e-mail, intet telefonnummer.","send,modtag,del,overfør,filer,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop sender filer og mapper fra én enhed til en anden, end-to-end-krypteret. Vælg filerne, del en kort kode eller en QR-kode, og den anden enhed modtager dem. Ingen konto, ingen e-mail, intet telefonnummer.
+
+• Fire bekræftelsesord viser, at ingen står imellem jer
+• Hver fil kontrolleres ved ankomst; beskadigede filer kasseres
+• End-to-end-krypteret. Ingen konto, ingen e-mail, intet telefonnummer.
+
+Mødeserveren, relæserveren og Cloudflares STUN-server ser din IP-adresse, og det gør den anden enhed også, når I forbinder direkte (medmindre privatlivstilstand er slået til). Ingen af dem ser filnavne, indhold eller nøgler, og vores servere gemmer ingen logs. Filerne går direkte mellem enhederne, når det er muligt, ellers gennem relæserveren; de er end-to-end-krypterede i begge tilfælde.
+
+TotalDrop er gratis og open source og finansieres af donationer. Licens: GPL-3.0-or-later."
+de,de-DE,True,False,False,TotalDrop,Dateiübertragung,"Jede Datei, an jeden, überallhin. Ende-zu-Ende-verschlüsselt. Kein Konto, keine E-Mail, keine Telefonnummer.","senden,empfangen,teilen,übertragen,Dateien,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop sendet Dateien und Ordner von einem Gerät zum anderen, Ende-zu-Ende-verschlüsselt. Wählen Sie die Dateien aus, teilen Sie einen kurzen Code oder einen QR-Code, und das andere Gerät empfängt sie. Kein Konto, keine E-Mail, keine Telefonnummer.
+
+• Vier Prüfwörter zeigen, dass niemand dazwischen sitzt
+• Jede Datei wird bei der Ankunft geprüft; beschädigte Dateien werden verworfen
+• Ende-zu-Ende-verschlüsselt. Kein Konto, keine E-Mail, keine Telefonnummer.
+
+Der Vermittlungsserver, der Relay-Server und der STUN-Server von Cloudflare sehen Ihre IP-Adresse, bei einer direkten Verbindung auch das andere Gerät (außer im Privatsphäre-Modus). Keiner von ihnen sieht Dateinamen, Inhalte oder Schlüssel, und unsere Server speichern keine Protokolle. Dateien gehen nach Möglichkeit direkt zwischen den Geräten, sonst über den Relay-Server; in beiden Fällen sind sie Ende-zu-Ende-verschlüsselt.
+
+TotalDrop ist kostenlos und quelloffen und wird durch Spenden finanziert. Lizenz: GPL-3.0-or-later."
+el,el,True,False,False,TotalDrop,Μεταφορά αρχείων,"Οποιοδήποτε αρχείο, σε οποιονδήποτε, οπουδήποτε. Κρυπτογράφηση από άκρο σε άκρο. Χωρίς λογαριασμό, email ή αριθμό τηλεφώνου.","αποστολή,λήψη,κοινή χρήση,μεταφορά,αρχεία,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"Το TotalDrop στέλνει αρχεία και φακέλους από μια συσκευή σε άλλη, με κρυπτογράφηση από άκρο σε άκρο. Επιλέξτε τα αρχεία, μοιραστείτε έναν σύντομο κωδικό ή έναν κωδικό QR, και η άλλη συσκευή τα λαμβάνει. Χωρίς λογαριασμό, email ή αριθμό τηλεφώνου.
+
+• Τέσσερις λέξεις επαλήθευσης δείχνουν ότι δεν μπήκε κανείς στη μέση
+• Κάθε αρχείο επαληθεύεται όταν φτάνει· τα κατεστραμμένα αρχεία απορρίπτονται
+• Κρυπτογράφηση από άκρο σε άκρο. Χωρίς λογαριασμό, email ή αριθμό τηλεφώνου.
+
+Ο διακομιστής συνάντησης, ο διακομιστής αναμετάδοσης και ο διακομιστής STUN της Cloudflare βλέπουν τη διεύθυνση IP σας, όπως και η άλλη συσκευή όταν συνδέεστε απευθείας (εκτός αν η λειτουργία απορρήτου είναι ενεργή). Κανένας τους δεν βλέπει ονόματα αρχείων, περιεχόμενο ή κλειδιά, και οι διακομιστές μας δεν κρατούν αρχεία καταγραφής. Τα αρχεία πηγαίνουν απευθείας μεταξύ των συσκευών όταν είναι δυνατό, αλλιώς μέσω του διακομιστή αναμετάδοσης· σε κάθε περίπτωση είναι κρυπτογραφημένα από άκρο σε άκρο.
+
+Το TotalDrop είναι δωρεάν και ανοιχτού κώδικα, με χρηματοδότηση από δωρεές. Άδεια: GPL-3.0-or-later."
+en,en-US,True,False,True,TotalDrop,File transfer,"Any file, to anyone, anywhere. End-to-end encrypted. No account, no email, no phone number.","send,receive,share,transfer,files,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop sends files and folders from one device to another, end-to-end encrypted. Pick the files, share a short code or a QR code, and the other device receives them. No account, no email, no phone number.
+
+• Four verification words show that nobody is in the middle
+• Every file is verified on arrival; damaged files are discarded
+• End-to-end encrypted. No account, no email, no phone number.
+
+The rendezvous server, the relay and Cloudflare's STUN server see your IP address, and so does the other device when you connect directly (unless privacy mode is on). None of them sees file names, contents or keys, and our servers keep no logs. Files go directly between the devices when they can, otherwise through the relay; they are encrypted end to end either way.
+
+TotalDrop is free and open source, funded by donations. Licensed GPL-3.0-or-later."
+es,es-ES,True,False,False,TotalDrop,Transferencia de archivos,"Cualquier archivo, a cualquier persona, en cualquier lugar. Cifrado de extremo a extremo. Sin cuenta, sin correo electrónico, sin número de teléfono.","enviar,recibir,compartir,transferir,archivos,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop envía archivos y carpetas de un dispositivo a otro, con cifrado de extremo a extremo. Elige los archivos, comparte un código corto o un código QR y el otro dispositivo los recibe. Sin cuenta, sin correo electrónico, sin número de teléfono.
+
+• Cuatro palabras de verificación muestran que nadie está en medio
+• Cada archivo se verifica al llegar; los archivos dañados se descartan
+• Cifrado de extremo a extremo. Sin cuenta, sin correo electrónico, sin número de teléfono.
+
+El servidor de encuentro, el servidor de retransmisión y el servidor STUN de Cloudflare ven tu dirección IP, y también el otro dispositivo cuando la conexión es directa (salvo que el modo privacidad esté activado). Ninguno ve los nombres de los archivos, su contenido ni las claves, y nuestros servidores no guardan registros. Los archivos van directamente entre los dispositivos cuando es posible y, si no, a través del servidor de retransmisión; en ambos casos están cifrados de extremo a extremo.
+
+TotalDrop es gratuito y de código abierto, financiado con donaciones. Licencia GPL-3.0-or-later."
+fa,,False,True,False,TotalDrop,انتقال فایل,هر فایلی، برای هر کسی، در هر جایی. رمزگذاری سرتاسری. بدون حساب، بدون ایمیل، بدون شماره تلفن.,"ارسال,دریافت,اشتراک,انتقال,فایل,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop فایل‌ها و پوشه‌ها را با رمزگذاری سرتاسری از یک دستگاه به دستگاه دیگر می‌فرستد. فایل‌ها را انتخاب کنید، یک کد کوتاه یا کد QR را به اشتراک بگذارید تا دستگاه دیگر آن‌ها را دریافت کند. بدون حساب کاربری، ایمیل یا شماره تلفن.
+
+• چهار کلمهٔ تأیید نشان می‌دهد که کسی در میانه نیست
+• هر فایل هنگام رسیدن بررسی می‌شود؛ فایل‌های آسیب‌دیده کنار گذاشته می‌شوند
+• رمزگذاری سرتاسری. بدون حساب، بدون ایمیل، بدون شماره تلفن.
+
+سرور هماهنگی، سرور رله و سرور STUN شرکت Cloudflare نشانی IP شما را می‌بینند، و وقتی مستقیم وصل می‌شوید دستگاه دیگر هم آن را می‌بیند (مگر اینکه حالت حریم خصوصی روشن باشد). هیچ‌کدام نام فایلها، محتوا یا کلیدها را نمی‌بینند و سرورهای ما هیچ گزارشی نگه نمی‌دارند. فایل‌ها هر وقت ممکن باشد مستقیما بین دستگاه‌ها جابجا می‌شوند و در غیر این صورت از سرور رله می‌گذرند؛ در هر دو حالت رمزگذاری سرتاسری دارند.
+
+TotalDrop رایگان و متن‌باز است و با کمک‌های مالی اداره می‌شود. مجوز GPL-3.0-or-later."
+fi,fi,True,False,False,TotalDrop,Tiedostonsiirto,"Mikä tahansa tiedosto, kenelle tahansa, minne tahansa. Päästä päähän salattu. Ei tiliä, ei sähköpostia, ei puhelinnumeroa.","lähetä,vastaanota,jaa,siirrä,tiedostot,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop lähettää tiedostoja ja kansioita laitteesta toiseen päästä päähän salattuina. Valitse tiedostot, jaa lyhyt koodi tai QR-koodi, ja toinen laite vastaanottaa ne. Ei tiliä, ei sähköpostia, ei puhelinnumeroa.
+
+• Neljä tarkistussanaa osoittaa, ettei välissä ole ketään
+• Jokainen tiedosto tarkistetaan perillä; vioittuneet tiedostot hylätään
+• Päästä päähän salattu. Ei tiliä, ei sähköpostia, ei puhelinnumeroa.
+
+Kohtauspalvelin, välityspalvelin ja Cloudflaren STUN-palvelin näkevät IP-osoitteesi, ja niin näkee myös toinen laite, kun yhdistätte suoraan (ellei yksityisyystila ole käytössä). Mikään niistä ei näe tiedostojen nimiä, sisältöä tai avaimia, eivätkä palvelimemme tallenna lokeja. Tiedostot kulkevat suoraan laitteiden välillä aina kun mahdollista, muuten välityspalvelimen kautta; ne ovat päästä päähän salattuja kummassakin tapauksessa.
+
+TotalDrop on ilmainen ja avointa lähdekoodia, ja se rahoitetaan lahjoituksilla. Lisenssi: GPL-3.0-or-later."
+fr,fr-FR,True,False,False,TotalDrop,Transfert de fichiers,"N'importe quel fichier, à n'importe qui, n'importe où. Chiffré de bout en bout. Pas de compte, pas d'e-mail, pas de numéro de téléphone.","envoyer,recevoir,partager,transférer,fichiers,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop envoie des fichiers et des dossiers d'un appareil à un autre, chiffrés de bout en bout. Choisissez les fichiers, partagez un code court ou un code QR, et l'autre appareil les reçoit. Pas de compte, pas d'e-mail, pas de numéro de téléphone.
+
+• Quatre mots de vérification montrent que personne ne s'est interposé
+• Chaque fichier est vérifié à l'arrivée ; les fichiers endommagés sont écartés
+• Chiffré de bout en bout. Pas de compte, pas d'e-mail, pas de numéro de téléphone.
+
+Le serveur de rendez-vous, le serveur relais et le serveur STUN de Cloudflare voient votre adresse IP, tout comme l'autre appareil lors d'une connexion directe (sauf si le mode confidentialité est activé). Aucun d'eux ne voit les noms de fichiers, leur contenu ni les clés, et nos serveurs ne conservent aucun journal. Les fichiers passent directement d'un appareil à l'autre quand c'est possible, sinon par le serveur relais ; ils sont chiffrés de bout en bout dans les deux cas.
+
+TotalDrop est gratuit et open source, financé par des dons. Sous licence GPL-3.0-or-later."
+he,he,True,True,False,TotalDrop,שליחת קבצים ישירות למכשיר אחר,"כל קובץ, לכל אחד, לכל מקום. מוצפן מקצה לקצה. בלי חשבון, בלי אימייל, בלי מספר טלפון.","שליחה,קבלה,שיתוף,העברה,קבצים,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop שולח קבצים ותיקיות ממכשיר אחד לאחר, בהצפנה מקצה לקצה. בוחרים את הקבצים, משתפים קוד קצר או קוד QR, והמכשיר השני מקבל אותם. בלי חשבון, בלי דוא״ל, בלי מספר טלפון.
+
+• ארבע מילות אימות מראות שאף אחד לא נמצא באמצע
+• כל קובץ נבדק כשהוא מגיע; קבצים פגומים נמחקים
+• מוצפן מקצה לקצה. בלי חשבון, בלי אימייל, בלי מספר טלפון.
+
+שרת המפגש, שרת הממסר ושרת ה־STUN של Cloudflare רואים את כתובת ה־IP שלך, וכך גם המכשיר השני כשמתחברים ישירות (אלא אם מצב פרטיות פועל). אף אחד מהם לא רואה שמות קבצים, תוכן או מפתחות, והשרתים שלנו לא שומרים יומנים. הקבצים עוברים ישירות בין המכשירים כשאפשר, ואחרת דרך שרת הממסר; בכל מקרה הם מוצפנים מקצה לקצה.
+
+TotalDrop חינמי וקוד פתוח, וממומן מתרומות. ברישיון GPL-3.0-or-later."
+hi,hi,True,False,False,TotalDrop,फ़ाइल ट्रांसफ़र,"हर फ़ाइल, हर किसी को, हर जगह। एंड-टू-एंड एन्क्रिप्टेड। न खाता, न ईमेल, न फ़ोन नंबर।","भेजें,पाएं,शेयर,ट्रांसफ़र,फ़ाइलें,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop फ़ाइलें और फ़ोल्डर एक डिवाइस से दूसरे पर भेजता है, एंड-टू-एंड एन्क्रिप्टेड। फ़ाइलें चुनें, एक छोटा कोड या QR कोड शेयर करें, और दूसरा डिवाइस उन्हें पा लेगा। न खाता, न ईमेल, न फ़ोन नंबर।
+
+• चार सत्यापन शब्द दिखाते हैं कि बीच में कोई नहीं है
+• पहुँचने पर हर फ़ाइल की जाँच होती है; ख़राब फ़ाइलें हटा दी जाती हैं
+• एंड-टू-एंड एन्क्रिप्टेड। न खाता, न ईमेल, न फ़ोन नंबर।
+
+संपर्क सर्वर, रिले सर्वर और Cloudflare का STUN सर्वर आपका IP पता देखते हैं, और सीधे कनेक्ट होने पर दूसरा डिवाइस भी देखता है (जब तक निजता मोड चालू न हो)। इनमें से कोई भी फ़ाइलों के नाम, सामग्री या कुंजियाँ नहीं देखता, और हमारे सर्वर कोई लॉग नहीं रखते। जब संभव हो, फ़ाइलें सीधे डिवाइस के बीच जाती हैं, नहीं तो रिले सर्वर से होकर; दोनों ही तरह वे एंड-टू-एंड एन्क्रिप्टेड रहती हैं।
+
+TotalDrop मुफ़्त और ओपन सोर्स है, दान से चलता है। लाइसेंस GPL-3.0-or-later।"
+hu,hu,True,False,False,TotalDrop,Fájlátvitel,"Bármilyen fájlt, bárkinek, bárhová. Végpontok közötti titkosítás. Nincs fiók, e-mail-cím vagy telefonszám.","küldés,fogadás,megosztás,átvitel,fájlok,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"A TotalDrop fájlokat és mappákat küld egyik eszközről a másikra, végpontok közötti titkosítással. Válaszd ki a fájlokat, oszd meg a rövid kódot vagy a QR-kódot, és a másik eszköz megkapja őket. Nincs fiók, e-mail-cím vagy telefonszám.
+
+• Négy ellenőrző szó mutatja, hogy senki sem áll közöttetek
+• Minden fájlt ellenőriz érkezéskor; a sérült fájlokat elveti
+• Végpontok közötti titkosítás. Nincs fiók, e-mail-cím vagy telefonszám.
+
+A találkozási szerver, a továbbító szerver és a Cloudflare STUN-szervere látja az IP-címedet, és közvetlen kapcsolatnál a másik eszköz is (hacsak nincs bekapcsolva az adatvédelmi mód). Egyikük sem látja a fájlneveket, a tartalmat vagy a kulcsokat, és a szervereink nem naplóznak. A fájlok, ha lehet, közvetlenül mennek az eszközök között, ha nem, a továbbító szerveren át; végpontok közötti titkosítással mindkét esetben.
+
+A TotalDrop ingyenes és nyílt forráskódú, adományokból működik. Licenc: GPL-3.0-or-later."
+id,id,True,False,False,TotalDrop,Transfer file,"File apa pun, untuk siapa pun, di mana pun. Terenkripsi end-to-end. Tanpa akun, email, atau nomor telepon.","kirim,terima,bagikan,transfer,file,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop mengirim file dan folder dari satu perangkat ke perangkat lain, terenkripsi end-to-end. Pilih file, bagikan kode pendek atau kode QR, dan perangkat lain akan menerimanya. Tanpa akun, tanpa email, tanpa nomor telepon.
+
+• Empat kata verifikasi menunjukkan tidak ada pihak lain di tengah
+• Setiap file diverifikasi saat tiba; file yang rusak dibuang
+• Terenkripsi end-to-end. Tanpa akun, email, atau nomor telepon.
+
+Server pertemuan, server relai, dan server STUN Cloudflare melihat alamat IP Anda, begitu pula perangkat lain saat Anda terhubung langsung (kecuali mode privasi aktif). Tidak satu pun dari mereka melihat nama file, isi, atau kunci, dan server kami tidak menyimpan log. File dikirim langsung antarperangkat jika memungkinkan, jika tidak melalui server relai; keduanya tetap terenkripsi end-to-end.
+
+TotalDrop gratis dan open source, didanai oleh donasi. Berlisensi GPL-3.0-or-later."
+it,it,True,False,False,TotalDrop,Trasferimento file,"Qualsiasi file, a chiunque, ovunque. Crittografia end-to-end. Nessun account, nessuna email, nessun numero di telefono.","invia,ricevi,condividi,trasferisci,file,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop invia file e cartelle da un dispositivo all'altro, con crittografia end-to-end. Scegli i file, condividi un codice breve o un codice QR e l'altro dispositivo li riceve. Nessun account, nessuna email, nessun numero di telefono.
+
+• Quattro parole di verifica mostrano che nessuno si è messo in mezzo
+• Ogni file viene verificato all'arrivo; i file danneggiati vengono scartati
+• Crittografia end-to-end. Nessun account, nessuna email, nessun numero di telefono.
+
+Il server di incontro, il server di inoltro e il server STUN di Cloudflare vedono il tuo indirizzo IP, e così anche l'altro dispositivo quando vi connettete direttamente (a meno che la modalità privacy sia attiva). Nessuno di loro vede i nomi dei file, i contenuti o le chiavi, e i nostri server non conservano log. I file passano direttamente tra i dispositivi quando possibile, altrimenti tramite il server di inoltro; in entrambi i casi sono crittografati end-to-end.
+
+TotalDrop è gratuito e open source, finanziato dalle donazioni. Licenza GPL-3.0-or-later."
+ja,ja,True,False,False,TotalDrop,ファイルを別のデバイスへ直接送信,どんなファイルも、誰にでも、どこへでも。 エンドツーエンドで暗号化。アカウントもメールアドレスも電話番号も不要です。,"送信,受信,共有,転送,ファイル,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop は、ファイルやフォルダーをデバイスから別のデバイスへエンドツーエンドで暗号化して送ります。ファイルを選んで短いコードか QR コードを共有すれば、相手のデバイスが受け取ります。アカウントもメールアドレスも電話番号も不要です。
+
+• 4 つの確認用の単語で、間に誰もいないことを確かめられます
+• 届いたファイルはすべて検証され、壊れたファイルは破棄されます
+• エンドツーエンドで暗号化。アカウントもメールアドレスも電話番号も不要です。
+
+仲介サーバー、リレー、Cloudflare の STUN サーバーにはあなたの IP アドレスが見えます。直接接続した場合は相手のデバイスにも見えます（プライバシーモードがオンの場合を除く）。いずれもファイル名、内容、鍵は見えず、私たちのサーバーはログを残しません。ファイルは可能であればデバイス間で直接、そうでなければリレーを経由して送られます。どちらの場合もエンドツーエンドで暗号化されます。
+
+TotalDrop は無料のオープンソースソフトウェアで、寄付によって運営されています。ライセンスは GPL-3.0-or-later です。"
+ko,ko,True,False,False,TotalDrop,다른 기기로 파일을 바로 보내기,"어떤 파일이든, 누구에게나, 어디로든. 종단간 암호화. 계정도, 이메일도, 전화번호도 필요 없습니다.","보내기,받기,공유,전송,파일,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop은 파일과 폴더를 한 기기에서 다른 기기로 종단 간 암호화하여 보냅니다. 파일을 고르고 짧은 코드나 QR 코드를 공유하면 다른 기기가 받습니다. 계정도, 이메일도, 전화번호도 필요 없습니다.
+
+• 확인 단어 네 개로 중간에 아무도 없다는 것을 확인합니다
+• 도착한 모든 파일을 검증하며, 손상된 파일은 버립니다
+• 종단간 암호화. 계정도, 이메일도, 전화번호도 필요 없습니다.
+
+중개 서버, 릴레이, Cloudflare의 STUN 서버는 내 IP 주소를 볼 수 있으며, 직접 연결할 때는 상대 기기도 볼 수 있습니다(개인정보 보호 모드가 켜져 있지 않은 경우). 이들 중 어느 것도 파일 이름, 내용, 키를 볼 수 없으며, 저희 서버는 로그를 남기지 않습니다. 파일은 가능하면 기기 간에 직접 전송되고, 그렇지 않으면 릴레이를 거칩니다. 어느 경우든 종단간 암호화됩니다.
+
+TotalDrop은 무료 오픈 소스이며 후원으로 운영됩니다. 라이선스는 GPL-3.0-or-later입니다."
+ms,ms,True,False,False,TotalDrop,Pemindahan fail,"Sebarang fail, kepada sesiapa, di mana-mana. Disulitkan hujung ke hujung. Tiada akaun, e-mel atau nombor telefon.","hantar,terima,kongsi,pindah,fail,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop menghantar fail dan folder dari satu peranti ke peranti lain, disulitkan hujung ke hujung. Pilih fail, kongsi kod pendek atau kod QR, dan peranti lain akan menerimanya. Tiada akaun, tiada e-mel, tiada nombor telefon.
+
+• Empat perkataan pengesahan menunjukkan tiada sesiapa di tengah
+• Setiap fail disahkan apabila tiba; fail yang rosak dibuang
+• Disulitkan hujung ke hujung. Tiada akaun, e-mel atau nombor telefon.
+
+Pelayan pertemuan, pelayan geganti dan pelayan STUN Cloudflare melihat alamat IP anda, begitu juga peranti lain apabila anda bersambung secara terus (kecuali mod privasi dihidupkan). Tiada satu pun daripadanya melihat nama fail, kandungan atau kunci, dan pelayan kami tidak menyimpan log. Fail bergerak terus antara peranti apabila boleh, jika tidak melalui pelayan geganti; kedua-duanya tetap disulitkan hujung ke hujung.
+
+TotalDrop percuma dan sumber terbuka, dibiayai oleh derma. Berlesen GPL-3.0-or-later."
+nb,no,True,False,False,TotalDrop,Filoverføring,"Hvilken som helst fil, til hvem som helst, hvor som helst. Ende-til-ende-kryptert. Ingen konto, ingen e-post, intet telefonnummer.","send,motta,del,overfør,filer,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop sender filer og mapper fra én enhet til en annen, ende-til-ende-kryptert. Velg filene, del en kort kode eller en QR-kode, så mottar den andre enheten dem. Ingen konto, ingen e-post, ikke noe telefonnummer.
+
+• Fire bekreftelsesord viser at ingen står imellom
+• Hver fil kontrolleres når den kommer frem; skadde filer forkastes
+• Ende-til-ende-kryptert. Ingen konto, ingen e-post, intet telefonnummer.
+
+Møteserveren, reléserveren og Cloudflares STUN-server ser IP-adressen din, og det gjør også den andre enheten når dere kobler direkte (med mindre personvernmodus er på). Ingen av dem ser filnavn, innhold eller nøkler, og serverne våre lagrer ingen logger. Filene går direkte mellom enhetene når det er mulig, ellers gjennom reléserveren; de er ende-til-ende-kryptert uansett.
+
+TotalDrop er gratis og åpen kildekode, finansiert av donasjoner. Lisens: GPL-3.0-or-later."
+nl,nl-NL,True,False,False,TotalDrop,Bestandsoverdracht,"Elk bestand, naar iedereen, overal. End-to-end versleuteld. Geen account, geen e-mail, geen telefoonnummer.","versturen,ontvangen,delen,overdragen,bestanden,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop stuurt bestanden en mappen van het ene apparaat naar het andere, end-to-end versleuteld. Kies de bestanden, deel een korte code of een QR-code, en het andere apparaat ontvangt ze. Geen account, geen e-mail, geen telefoonnummer.
+
+• Vier verificatiewoorden laten zien dat er niemand tussen zit
+• Elk bestand wordt bij aankomst gecontroleerd; beschadigde bestanden worden weggegooid
+• End-to-end versleuteld. Geen account, geen e-mail, geen telefoonnummer.
+
+De ontmoetingsserver, de relayserver en de STUN-server van Cloudflare zien je IP-adres, en het andere apparaat ook bij een rechtstreekse verbinding (tenzij de privacymodus aan staat). Geen van hen ziet bestandsnamen, inhoud of sleutels, en onze servers houden geen logboeken bij. Bestanden gaan waar mogelijk rechtstreeks tussen de apparaten, anders via de relayserver; in beide gevallen zijn ze end-to-end versleuteld.
+
+TotalDrop is gratis en open source, gefinancierd met donaties. Licentie: GPL-3.0-or-later."
+pl,pl,True,False,False,TotalDrop,Przesyłanie plików,"Każdy plik, do każdego, wszędzie. Szyfrowanie end-to-end. Bez konta, e-maila i numeru telefonu.","wyślij,odbierz,udostępnij,przesyłanie,pliki,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop wysyła pliki i foldery z jednego urządzenia na drugie, z szyfrowaniem end-to-end. Wybierz pliki, udostępnij krótki kod lub kod QR, a drugie urządzenie je odbierze. Bez konta, bez e-maila, bez numeru telefonu.
+
+• Cztery słowa weryfikacyjne pokazują, że nikt nie stoi pośrodku
+• Każdy plik jest sprawdzany po dotarciu; uszkodzone pliki są odrzucane
+• Szyfrowanie end-to-end. Bez konta, e-maila i numeru telefonu.
+
+Serwer spotkań, serwer pośredniczący i serwer STUN Cloudflare widzą twój adres IP, podobnie jak drugie urządzenie przy połączeniu bezpośrednim (chyba że włączony jest tryb prywatności). Żaden z nich nie widzi nazw plików, ich zawartości ani kluczy, a nasze serwery nie prowadzą logów. Pliki trafiają bezpośrednio między urządzeniami, gdy to możliwe, a w przeciwnym razie przez serwer pośredniczący; w obu przypadkach są szyfrowane end-to-end.
+
+TotalDrop jest darmowy i ma otwarte źródła, a utrzymuje się z darowizn. Licencja GPL-3.0-or-later."
+pt-BR,pt-BR,True,False,False,TotalDrop,Transferência de arquivos,"Qualquer arquivo, para qualquer pessoa, em qualquer lugar. Criptografia de ponta a ponta. Sem conta, sem e-mail, sem número de telefone.","enviar,receber,compartilhar,transferir,arquivos,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"O TotalDrop envia arquivos e pastas de um dispositivo para outro, com criptografia de ponta a ponta. Escolha os arquivos, compartilhe um código curto ou um QR code e o outro dispositivo os recebe. Sem conta, sem e-mail, sem número de telefone.
+
+• Quatro palavras de verificação mostram que ninguém está no meio
+• Cada arquivo é verificado ao chegar; arquivos danificados são descartados
+• Criptografia de ponta a ponta. Sem conta, sem e-mail, sem número de telefone.
+
+O servidor de encontro, o servidor de retransmissão e o servidor STUN da Cloudflare veem seu endereço IP, e o outro dispositivo também vê quando vocês se conectam diretamente (a menos que o modo de privacidade esteja ativado). Nenhum deles vê nomes de arquivos, conteúdos ou chaves, e nossos servidores não guardam registros. Os arquivos vão diretamente entre os dispositivos quando possível; caso contrário, passam pelo servidor de retransmissão. Nos dois casos, têm criptografia de ponta a ponta.
+
+O TotalDrop é gratuito e de código aberto, mantido por doações. Licença GPL-3.0-or-later."
+pt-PT,pt-PT,True,False,False,TotalDrop,Transferência de ficheiros,"Qualquer ficheiro, para qualquer pessoa, em qualquer lugar. Encriptação ponto a ponto. Sem conta, sem e-mail, sem número de telefone.","enviar,receber,partilhar,transferir,ficheiros,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"O TotalDrop envia ficheiros e pastas de um dispositivo para outro, com encriptação de ponta a ponta. Escolha os ficheiros, partilhe um código curto ou um código QR e o outro dispositivo recebe-os. Sem conta, sem e-mail, sem número de telefone.
+
+• Quatro palavras de verificação mostram que ninguém está no meio
+• Cada ficheiro é verificado à chegada; os ficheiros danificados são descartados
+• Encriptação ponto a ponto. Sem conta, sem e-mail, sem número de telefone.
+
+O servidor de encontro, o servidor de retransmissão e o servidor STUN da Cloudflare veem o seu endereço IP, tal como o outro dispositivo quando há uma ligação direta (a não ser que o modo de privacidade esteja ativado). Nenhum deles vê nomes de ficheiros, conteúdos ou chaves, e os nossos servidores não guardam registos. Os ficheiros vão diretamente entre os dispositivos sempre que possível; caso contrário, passam pelo servidor de retransmissão. Em ambos os casos, têm encriptação ponto a ponto.
+
+O TotalDrop é gratuito e de código aberto, financiado por donativos. Licença GPL-3.0-or-later."
+ro,ro,True,False,False,TotalDrop,Transfer de fișiere,"Orice fișier, oricui, oriunde. Criptat end-to-end. Fără cont, fără e-mail, fără număr de telefon.","trimite,primește,partajează,transfer,fișiere,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop trimite fișiere și dosare de pe un dispozitiv pe altul, criptate integral. Alegeți fișierele, partajați un cod scurt sau un cod QR, iar celălalt dispozitiv le primește. Fără cont, fără e-mail, fără număr de telefon.
+
+• Patru cuvinte de verificare arată că nimeni nu stă la mijloc
+• Fiecare fișier este verificat la sosire; fișierele deteriorate sunt eliminate
+• Criptat end-to-end. Fără cont, fără e-mail, fără număr de telefon.
+
+Serverul de întâlnire, serverul releu și serverul STUN al Cloudflare vă văd adresa IP, la fel și celălalt dispozitiv când vă conectați direct (dacă modul de confidențialitate nu este activat). Niciunul nu vede numele fișierelor, conținutul sau cheile, iar serverele noastre nu păstrează jurnale. Fișierele merg direct între dispozitive când se poate, altfel prin serverul releu; în ambele cazuri sunt criptate end-to-end.
+
+TotalDrop este gratuit și open source, finanțat din donații. Licență GPL-3.0-or-later."
+ru,ru,True,False,False,TotalDrop,Передача файлов,"Любой файл, кому угодно, куда угодно. Сквозное шифрование. Без аккаунта, почты и номера телефона.","отправить,получить,поделиться,передать,файлы,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop передаёт файлы и папки с одного устройства на другое со сквозным шифрованием. Выберите файлы, поделитесь коротким кодом или QR-кодом, и другое устройство их получит. Без учётной записи, почты и номера телефона.
+
+• Четыре проверочных слова показывают, что посередине никого нет
+• Каждый файл проверяется при получении; повреждённые файлы отбрасываются
+• Сквозное шифрование. Без аккаунта, почты и номера телефона.
+
+Сервер встречи, ретранслятор и STUN-сервер Cloudflare видят ваш IP-адрес, как и другое устройство при прямом подключении (если не включён режим конфиденциальности). Никто из них не видит имена файлов, их содержимое или ключи, а наши серверы не ведут журналов. Файлы идут напрямую между устройствами, когда это возможно, а иначе через ретранслятор; в обоих случаях они защищены сквозным шифрованием.
+
+TotalDrop — бесплатное приложение с открытым исходным кодом, которое существует на пожертвования. Лицензия GPL-3.0-or-later."
+sv,sv,True,False,False,TotalDrop,Filöverföring,"Vilken fil som helst, till vem som helst, var som helst. End-to-end-krypterat. Inget konto, ingen e-post, inget telefonnummer.","skicka,ta emot,dela,överför,filer,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop skickar filer och mappar från en enhet till en annan, end-to-end-krypterat. Välj filerna, dela en kort kod eller en QR-kod, så tar den andra enheten emot dem. Inget konto, ingen e-post, inget telefonnummer.
+
+• Fyra verifieringsord visar att ingen sitter emellan
+• Varje fil kontrolleras när den kommer fram; skadade filer kasseras
+• End-to-end-krypterat. Inget konto, ingen e-post, inget telefonnummer.
+
+Mötesservern, reläservern och Cloudflares STUN-server ser din IP-adress, och det gör även den andra enheten när ni ansluter direkt (om inte integritetsläget är på). Ingen av dem ser filnamn, innehåll eller nycklar, och våra servrar sparar inga loggar. Filerna går direkt mellan enheterna när det går, annars via reläservern; de är end-to-end-krypterade i båda fallen.
+
+TotalDrop är gratis och öppen källkod, finansierat av donationer. Licens: GPL-3.0-or-later."
+sw,,False,False,False,TotalDrop,Uhamishaji wa faili,"Faili yoyote, kwa yeyote, popote. Imesimbwa fiche kutoka mwanzo hadi mwisho. Hakuna akaunti, barua pepe wala nambari ya simu.","tuma,pokea,shiriki,hamisha,faili,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop hutuma faili na folda kutoka kifaa kimoja hadi kingine, zimesimbwa mwanzo hadi mwisho. Chagua faili, shiriki msimbo mfupi au msimbo wa QR, na kifaa kingine kitazipokea. Hakuna akaunti, barua pepe wala nambari ya simu.
+
+• Maneno manne ya uthibitisho yanaonyesha kwamba hakuna mtu katikati
+• Kila faili huthibitishwa inapofika; faili zilizoharibika hutupwa
+• Imesimbwa fiche kutoka mwanzo hadi mwisho. Hakuna akaunti, barua pepe wala nambari ya simu.
+
+Seva ya kukutanisha, seva ya kati na seva ya STUN ya Cloudflare huona anwani yako ya IP, na kifaa kingine pia huiona mnapounganishwa moja kwa moja (isipokuwa hali ya faragha imewashwa). Hakuna kati yao anayeona majina ya faili, maudhui au funguo, na seva zetu hazihifadhi kumbukumbu. Faili husafiri moja kwa moja kati ya vifaa inapowezekana, vinginevyo kupitia seva ya kati; kwa njia zote mbili zimesimbwa fiche kutoka mwanzo hadi mwisho.
+
+TotalDrop ni bure na ya chanzo huria, inayofadhiliwa kwa michango. Leseni GPL-3.0-or-later."
+th,th,True,False,False,TotalDrop,ส่งไฟล์ตรงไปยังอุปกรณ์อื่น,ทุกไฟล์ ถึงทุกคน ทุกที่ เข้ารหัสตั้งแต่ต้นทางถึงปลายทาง ไม่ต้องมีบัญชี อีเมล หรือเบอร์โทรศัพท์,"ส่ง,รับ,แชร์,โอน,ไฟล์,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop ส่งไฟล์และโฟลเดอร์จากอุปกรณ์หนึ่งไปยังอีกอุปกรณ์ เข้ารหัสตั้งแต่ต้นทางถึงปลายทาง เลือกไฟล์ แชร์รหัสสั้นหรือรหัส QR แล้วอุปกรณ์อีกเครื่องจะได้รับไฟล์ ไม่ต้องมีบัญชี อีเมล หรือหมายเลขโทรศัพท์
+
+• คำยืนยันสี่คำแสดงว่าไม่มีใครแทรกอยู่ตรงกลาง
+• ไฟล์ทุกไฟล์จะถูกตรวจสอบเมื่อมาถึง ไฟล์ที่เสียหายจะถูกทิ้ง
+• เข้ารหัสตั้งแต่ต้นทางถึงปลายทาง ไม่ต้องมีบัญชี อีเมล หรือเบอร์โทรศัพท์
+
+เซิร์ฟเวอร์นัดพบ เซิร์ฟเวอร์รีเลย์ และเซิร์ฟเวอร์ STUN ของ Cloudflare จะเห็นที่อยู่ IP ของคุณ และอุปกรณ์อีกเครื่องก็เห็นด้วยเมื่อเชื่อมต่อโดยตรง (เว้นแต่จะเปิดโหมดความเป็นส่วนตัว) ไม่มีฝ่ายใดเห็นชื่อไฟล์ เนื้อหา หรือคีย์ และเซิร์ฟเวอร์ของเราไม่เก็บบันทึก ไฟล์จะส่งระหว่างอุปกรณ์โดยตรงเมื่อทำได้ ไม่เช่นนั้นจะผ่านเซิร์ฟเวอร์รีเลย์ ไม่ว่าทางใดก็เข้ารหัสตั้งแต่ต้นทางถึงปลายทาง
+
+TotalDrop ใช้ฟรีและเป็นโอเพนซอร์ส ดำเนินงานด้วยเงินบริจาค สัญญาอนุญาต GPL-3.0-or-later"
+tr,tr,True,False,True,TotalDrop,Dosya aktarımı,"Her dosyayı, herkese, her yere. Uçtan uca şifreli. Hesap, e-posta, telefon numarası yok.","gönder,al,paylaş,aktar,dosya,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop dosya ve klasörleri bir cihazdan diğerine uçtan uca şifreli gönderir. Dosyaları seçin, kısa bir kodu ya da QR kodunu paylaşın, diğer cihaz dosyaları alsın. Hesap, e-posta, telefon numarası yok.
+
+• Dört doğrulama kelimesi araya kimsenin girmediğini gösterir
+• Her dosya ulaştığında doğrulanır; bozuk dosyalar silinir
+• Uçtan uca şifreli. Hesap, e-posta, telefon numarası yok.
+
+Buluşma sunucusu, aktarma sunucusu ve Cloudflare'in STUN sunucusu IP adresinizi görür; doğrudan bağlandığınızda (gizlilik modu kapalıysa) karşı cihaz da görür. Hiçbiri dosya adlarını, içerikleri ya da anahtarları görmez ve sunucularımız kayıt tutmaz. Dosyalar mümkünse cihazlar arasında doğrudan, değilse aktarma sunucusu üzerinden gider; her iki durumda da uçtan uca şifrelidir.
+
+TotalDrop ücretsiz ve açık kaynaktır, bağışlarla yürür. Lisansı GPL-3.0-or-later."
+uk,uk,True,False,False,TotalDrop,Передавання файлів,"Будь-який файл, будь-кому, будь-куди. Наскрізне шифрування. Без облікового запису, пошти й номера телефону.","надіслати,отримати,поділитися,передати,файли,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop надсилає файли й теки з одного пристрою на інший із наскрізним шифруванням. Виберіть файли, поділіться коротким кодом або QR-кодом, і інший пристрій їх отримає. Без облікового запису, пошти й номера телефону.
+
+• Чотири слова перевірки показують, що посередині нікого немає
+• Кожен файл перевіряється після отримання; пошкоджені файли відкидаються
+• Наскрізне шифрування. Без облікового запису, пошти й номера телефону.
+
+Сервер зустрічі, ретранслятор і STUN-сервер Cloudflare бачать вашу IP-адресу, як і інший пристрій під час прямого з'єднання (якщо не ввімкнено режим конфіденційності). Ніхто з них не бачить назв файлів, їхнього вмісту чи ключів, а наші сервери не ведуть журналів. Файли йдуть напряму між пристроями, коли це можливо, а інакше через ретранслятор; в обох випадках вони наскрізно зашифровані.
+
+TotalDrop — безкоштовний застосунок з відкритим кодом, який існує на пожертви. Ліцензія GPL-3.0-or-later."
+ur,,False,True,False,TotalDrop,فائل کی منتقلی,کوئی بھی فائل، کسی کو بھی، کہیں بھی۔ اینڈ ٹو اینڈ انکرپٹڈ۔ نہ اکاؤنٹ، نہ ای میل، نہ فون نمبر۔,"بھیجیں,وصول,شیئر,منتقلی,فائلیں,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop فائلیں اور فولڈر ایک آلے سے دوسرے پر اینڈ ٹو اینڈ انکرپشن کے ساتھ بھیجتا ہے۔ فائلیں چنیں، ایک مختصر کوڈ یا QR کوڈ شیئر کریں، اور دوسرا آلہ انہیں وصول کر لے گا۔ نہ اکاؤنٹ، نہ ای میل، نہ فون نمبر۔
+
+• چار تصدیقی الفاظ دکھاتے ہیں کہ درمیان میں کوئی نہیں
+• پہنچنے پر ہر فائل کی تصدیق ہوتی ہے؛ خراب فائلیں رد کر دی جاتی ہیں
+• اینڈ ٹو اینڈ انکرپٹڈ۔ نہ اکاؤنٹ، نہ ای میل، نہ فون نمبر۔
+
+رابطہ سرور، ریلے اور Cloudflare کا STUN سرور آپ کا IP پتہ دیکھتے ہیں، اور براہ راست منسلک ہونے پر دوسرا آلہ بھی دیکھتا ہے (جب تک رازداری موڈ آن نہ ہو)۔ ان میں سے کوئی بھی فائلوں کے نام، مواد یا کلیدیں نہیں دیکھتا، اور ہمارے سرور کوئی لاگ نہیں رکھتے۔ جب ممکن ہو فائلیں براہ راست آلات کے درمیان جاتی ہیں، ورنہ ریلے کے ذریعے؛ دونوں صورتوں میں وہ اینڈ ٹو اینڈ انکرپٹڈ ہوتی ہیں۔
+
+TotalDrop مفت اور اوپن سورس ہے، اور عطیات سے چلتا ہے۔ لائسنس GPL-3.0-or-later۔"
+vi,vi,True,False,False,TotalDrop,Truyền tệp,"Mọi tệp, cho bất kỳ ai, ở bất cứ đâu. Mã hóa đầu cuối. Không cần tài khoản, email hay số điện thoại.","gửi,nhận,chia sẻ,truyền,tệp,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop gửi tệp và thư mục từ thiết bị này sang thiết bị khác, mã hóa đầu cuối. Chọn tệp, chia sẻ một mã ngắn hoặc mã QR, và thiết bị kia sẽ nhận được. Không cần tài khoản, email hay số điện thoại.
+
+• Bốn từ xác minh cho thấy không có ai đứng giữa
+• Mỗi tệp được kiểm tra khi tới nơi; tệp bị hỏng sẽ bị loại bỏ
+• Mã hóa đầu cuối. Không cần tài khoản, email hay số điện thoại.
+
+Máy chủ điểm hẹn, máy chủ chuyển tiếp và máy chủ STUN của Cloudflare thấy địa chỉ IP của bạn, thiết bị kia cũng thấy khi kết nối trực tiếp (trừ khi bật chế độ riêng tư). Không ai trong số đó thấy tên tệp, nội dung hay khóa, và máy chủ của chúng tôi không lưu nhật ký. Tệp đi trực tiếp giữa các thiết bị khi có thể, nếu không thì qua máy chủ chuyển tiếp; dù cách nào cũng được mã hóa đầu cuối.
+
+TotalDrop miễn phí và mã nguồn mở, hoạt động nhờ quyên góp. Giấy phép GPL-3.0-or-later."
+zh-Hans,zh-Hans,True,False,False,TotalDrop,将文件直接发送到另一台设备,任何文件，发给任何人，送到任何地方。 端到端加密。无需账号、邮箱或手机号码。,"发送,接收,分享,传输,文件,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop 将文件和文件夹从一台设备发送到另一台设备，端到端加密。选择文件，分享一个短代码或二维码，另一台设备就会收到。无需账户、电子邮件或电话号码。
+
+• 四个验证词表明中间没有人
+• 每个文件到达时都会校验，损坏的文件会被丢弃
+• 端到端加密。无需账号、邮箱或手机号码。
+
+中介服务器、中继服务器和 Cloudflare 的 STUN 服务器会看到你的 IP 地址；直接连接时，对方设备也会看到（除非开启了隐私模式）。它们都看不到文件名、文件内容或密钥，我们的服务器也不保留日志。文件尽可能在设备之间直接传输，否则经由中继服务器；无论哪种方式都是端到端加密的。
+
+TotalDrop 免费且开源，依靠捐赠运作。采用 GPL-3.0-or-later 许可证。"
+zh-Hant,zh-Hant,True,False,False,TotalDrop,將檔案直接傳送到另一台裝置,任何檔案，傳給任何人，送到任何地方。 端對端加密。不需要帳號、電子郵件或手機號碼。,"傳送,接收,分享,傳輸,檔案,totaldrop,p2p,encrypted,qr",https://totaldrop.app/,https://totaldrop.app/privacy/,https://totaldrop.app/,"TotalDrop 將檔案和資料夾從一台裝置傳送到另一台裝置，端對端加密。選擇檔案，分享一組短代碼或 QR 碼，另一台裝置就會收到。不需要帳號、電子郵件或電話號碼。
+
+• 四個驗證單字表示中間沒有其他人
+• 每個檔案抵達時都會驗證，損壞的檔案會被捨棄
+• 端對端加密。不需要帳號、電子郵件或手機號碼。
+
+中介伺服器、中繼伺服器和 Cloudflare 的 STUN 伺服器會看到你的 IP 位址；直接連線時，對方裝置也會看到（除非開啟了隱私模式）。它們都看不到檔案名稱、檔案內容或金鑰，我們的伺服器也不保留記錄。檔案會盡可能在裝置之間直接傳輸，否則經由中繼伺服器；無論哪種方式都是端對端加密。
+
+TotalDrop 免費且開放原始碼，依靠捐款營運。採用 GPL-3.0-or-later 授權。"

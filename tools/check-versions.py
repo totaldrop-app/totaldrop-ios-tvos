@@ -33,6 +33,7 @@ EXPECTED_BUILD_NUMBER = "6"
 EXPECTED_CORE_VERSION = "0.2.0-beta.5"
 EXPECTED_MACOS_RUNNER = "macos-15"
 EXPECTED_UPLOAD_ARTIFACT_PIN = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+EXPECTED_ATTEST_PIN = "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"
 NUMERIC_SHORT_VER_RE = re.compile(r"^\d+(\.\d+){0,2}$")
 
 
@@ -102,9 +103,15 @@ def main() -> int:
     if tvos_hdr.read_bytes() != rust_hdr_bytes:
         fail("totaldrop_apple_mobile_ffi.h drifted between Rust FFI crate and ui-swiftui-tvos")
 
-    # 3. Info.plist versions (strictly numeric CFBundleShortVersionString + SemVer TotalDropDisplayVersion
-    #    + strictly numeric CFBundleVersion + explicit ITSAppUsesNonExemptEncryption=true)
-    for plist_rel in ("target-ios-arm64/Info.plist", "target-tvos-arm64/Info.plist"):
+    # 3. Info.plist versions:
+    #    - iOS host app, ShareExtension, and tvOS host app enforce App Store Connect numeric
+    #      CFBundleShortVersionString (ITMS-90060) + SemVer TotalDropDisplayVersion.
+    #    - Host app plists (iOS and tvOS) declare ITSAppUsesNonExemptEncryption = true (EAR 742.15(b)).
+    for plist_rel in (
+        "target-ios-arm64/Info.plist",
+        "target-ios-arm64/ShareExtension-Info.plist",
+        "target-tvos-arm64/Info.plist",
+    ):
         plist_path = REPO_ROOT / plist_rel
         if not plist_path.is_file():
             fail(f"missing {plist_rel}")
@@ -119,17 +126,32 @@ def main() -> int:
                 f"{EXPECTED_APPLE_SHORT_VERSION!r} for App Store Connect"
             )
         if display_ver != EXPECTED_APP_VERSION:
-            fail(f"{plist_rel}: TotalDropDisplayVersion {display_ver!r} != {EXPECTED_APP_VERSION!r}")
+            fail(
+                f"{plist_rel}: TotalDropDisplayVersion {display_ver!r} != {EXPECTED_APP_VERSION!r}"
+            )
         if bundle_ver != EXPECTED_BUILD_NUMBER or not bundle_ver.isdigit():
             fail(
                 f"{plist_rel}: CFBundleVersion {bundle_ver!r} must equal strictly numeric "
                 f"{EXPECTED_BUILD_NUMBER!r}"
             )
-        if plist_data.get("ITSAppUsesNonExemptEncryption") is not True:
-            fail(
-                f"{plist_rel}: ITSAppUsesNonExemptEncryption must be explicitly set to true "
-                "(EAR 742.15(b) custom Rust cryptography)"
-            )
+        if plist_rel != "target-ios-arm64/ShareExtension-Info.plist":
+            if plist_data.get("ITSAppUsesNonExemptEncryption") is not True:
+                fail(
+                    f"{plist_rel}: ITSAppUsesNonExemptEncryption must be explicitly set to true "
+                    "(EAR 742.15(b) custom Rust cryptography)"
+                )
+
+    # 3b. XcodeGen iOS spec version alignment
+    check_contains(
+        "ui-swiftui-ios/project.yml",
+        f'MARKETING_VERSION: "{EXPECTED_APPLE_SHORT_VERSION}"',
+        "XcodeGen MARKETING_VERSION",
+    )
+    check_contains(
+        "ui-swiftui-ios/project.yml",
+        f'CURRENT_PROJECT_VERSION: "{EXPECTED_BUILD_NUMBER}"',
+        "XcodeGen CURRENT_PROJECT_VERSION",
+    )
 
     # 4. Target build & XCFramework scripts reference totaldrop-apple-mobile-ffi
     for script_rel in (
@@ -172,17 +194,40 @@ def main() -> int:
                     "on PR-triggered metadata-only staging jobs"
                 )
 
-    # 6. Main CI workflow pinned to macos-15 (ADR 0009)
-    ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    if "macos-latest" in ci_text:
-        fail(".github/workflows/ci.yml: unpinned macos-latest violates ADR 0009")
-    if EXPECTED_MACOS_RUNNER not in ci_text:
-        fail(f".github/workflows/ci.yml: missing pinned {EXPECTED_MACOS_RUNNER} runner")
+    # 6. Main CI & iOS release workflows pinned to macos-15 (ADR 0009)
+    for wf_rel in (".github/workflows/ci.yml", ".github/workflows/ios-release.yml"):
+        wf_text = (REPO_ROOT / wf_rel).read_text(encoding="utf-8")
+        if "macos-latest" in wf_text:
+            fail(f"{wf_rel}: unpinned macos-latest violates ADR 0009")
+        if EXPECTED_MACOS_RUNNER not in wf_text:
+            fail(f"{wf_rel}: missing pinned {EXPECTED_MACOS_RUNNER} runner")
+
+    check_contains(
+        ".github/workflows/ios-release.yml",
+        EXPECTED_APP_VERSION,
+        f"release APP_VERSION {EXPECTED_APP_VERSION}",
+    )
+    check_contains(
+        ".github/workflows/ios-release.yml",
+        EXPECTED_APPLE_SHORT_VERSION,
+        f"release APPLE_SHORT_VERSION {EXPECTED_APPLE_SHORT_VERSION}",
+    )
+    check_contains(
+        ".github/workflows/ios-release.yml",
+        EXPECTED_UPLOAD_ARTIFACT_PIN,
+        "Node 24 upload-artifact v7.0.2 pin",
+    )
+    check_contains(
+        ".github/workflows/ios-release.yml",
+        EXPECTED_ATTEST_PIN,
+        "Node 24 attest-build-provenance v4.2.2 pin",
+    )
 
     print(
         f"ios-tvos versions & parity OK: app={EXPECTED_APP_VERSION} "
-        f"(CFBundleVersion={EXPECTED_BUILD_NUMBER}), core={EXPECTED_CORE_VERSION}, "
-        f"runner={EXPECTED_MACOS_RUNNER}, 3-way header parity=exact, 6 subplatform units aligned."
+        f"(iOS CFBundleShortVersionString={EXPECTED_APPLE_SHORT_VERSION}, "
+        f"CFBundleVersion={EXPECTED_BUILD_NUMBER}), core={EXPECTED_CORE_VERSION}, "
+        f"runner={EXPECTED_MACOS_RUNNER}, 3-way header parity=exact, 6 subplatform units + ios-release aligned."
     )
     return 0
 

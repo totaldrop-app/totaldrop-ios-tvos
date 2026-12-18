@@ -79,6 +79,24 @@ char *totaldrop_mobile_parse_share_manifest_json(
 char *totaldrop_mobile_parse_checkpoint_json(const char *checkpoint_json);
 
 /**
+ * Captures and serializes a localized `BGContinuedProcessingTask` checkpoint
+ * JSON payload (`taskIdentifier`, `direction`, `doneBytes`, `totalBytes`,
+ * `completedChunks`, `totalChunks`, `percent`, `notificationTitle`,
+ * `notificationSubtitle`, `progressSummary`, `expiredBySystem`) ready for
+ * atomic persistence inside the App Group container.
+ * `direction` accepts `"sending"` or `"receiving"`.
+ * Caller must free the returned pointer with `totaldrop_mobile_string_free`.
+ */
+char *totaldrop_mobile_build_checkpoint_json(
+    const char *direction,
+    uint64_t done_bytes,
+    uint64_t total_bytes,
+    bool expired_by_system,
+    const char *preferred_langs_json,
+    const char *numeric_locale
+);
+
+/**
  * Sanitizes an untrusted peer filename by revealing hidden Bidi/control code
  * points (`<U+202E>`, etc.).
  * Caller must free the returned pointer with `totaldrop_mobile_string_free`.
@@ -99,6 +117,48 @@ char *totaldrop_mobile_sanitize_text_json(const char *raw_text);
 char *totaldrop_mobile_format_progress_json(
     uint64_t done_bytes,
     uint64_t total_bytes,
+    const char *preferred_langs_json,
+    const char *numeric_locale
+);
+
+/**
+ * Validates and normalizes a rendezvous or relay server URL (`wss://` or
+ * loopback `ws://`).
+ * Caller must free the returned pointer with `totaldrop_mobile_string_free`.
+ */
+char *totaldrop_mobile_validate_server_url_json(const char *raw_url);
+
+/**
+ * Suggests English BIP-39 words for the active word slot of a partially typed
+ * transfer code.
+ * Caller must free the returned pointer with `totaldrop_mobile_string_free`.
+ */
+char *totaldrop_mobile_code_suggestions_json(
+    const char *partial_input,
+    uint32_t max_results
+);
+
+/**
+ * Formats a parameterized ICU message from `totaldrop-l10n` (`Domain::App`),
+ * enforcing `l10n/status.json` critical security string gates.
+ * `args_json` may be `NULL`, empty, or a JSON object mapping placeholder names
+ * to strings or unsigned integers.
+ * Caller must free the returned pointer with `totaldrop_mobile_string_free`.
+ */
+char *totaldrop_mobile_format_message_json(
+    const char *key,
+    const char *args_json,
+    const char *preferred_langs_json,
+    const char *numeric_locale
+);
+
+/**
+ * Inspects outbound inline text against `totaldrop_core::MAX_TEXT`, revealing
+ * hidden Bidi/control code points and formatting localized byte limits.
+ * Caller must free the returned pointer with `totaldrop_mobile_string_free`.
+ */
+char *totaldrop_mobile_inspect_send_text_json(
+    const char *raw_text,
     const char *preferred_langs_json,
     const char *numeric_locale
 );

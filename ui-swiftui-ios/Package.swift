@@ -40,6 +40,9 @@ let package = Package(
                 .linkedFramework("BackgroundTasks"),
                 .linkedFramework("CoreImage"),
                 .linkedFramework("UniformTypeIdentifiers"),
+                .linkedFramework("PhotosUI"),
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("UserNotifications"),
                 .linkedFramework("Security"),
                 .linkedFramework("SystemConfiguration"),
                 .linkedFramework("CoreFoundation"),
@@ -59,7 +62,7 @@ let package = Package(
         ),
         .testTarget(
             name: "TotalDropIOSTests",
-            dependencies: ["TotalDropIOS", "CTotalDropAppleMobileFFI"],
+            dependencies: ["TotalDropIOS", "ShareExtension", "CTotalDropAppleMobileFFI"],
             path: "Tests/TotalDropIOSTests",
             swiftSettings: [
                 .swiftLanguageMode(.v6),
