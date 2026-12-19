@@ -983,8 +983,9 @@ public final class IOSAppModel {
                 confinedURL.lastPathComponent != "manifest.json",
                 !confinedURL.lastPathComponent.hasPrefix(".manifest-consuming-")
             else {
-                bannerMessage = l10n("errorOther", fallback: "The shared items could not be verified and were ignored.")
-                return
+                cleanupRejectedBatchDirectories(rawJSON: rawJSON, inbox: inbox, fileManager: fm)
+                bannerMessage = l10n("errorOther")
+                return false
             }
             let confinedPath = confinedURL.resolvingSymlinksInPath().standardizedFileURL.path
             guard confinedPath.hasPrefix(inboxPrefix),
