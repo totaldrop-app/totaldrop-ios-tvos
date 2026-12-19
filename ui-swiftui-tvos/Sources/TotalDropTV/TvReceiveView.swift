@@ -326,6 +326,7 @@ public struct TvReceiveView: View {
         var chunks: [String] = []
         var current = ""
         var currentLength = 0
+        var currentHasContent = false
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
             // Cut over-long lines with bounded index walks so the work stays linear.
             var pieces: [Substring] = []
@@ -339,20 +340,22 @@ public struct TvReceiveView: View {
             pieces.append(line[start...])
             for (pieceIndex, piece) in pieces.enumerated() {
                 let pieceLength = piece.count
-                let separatorLength = (currentLength > 0 && pieceIndex == 0) ? 1 : 0
-                if currentLength > 0 && currentLength + separatorLength + pieceLength > targetLength {
+                let separatorLength = (currentHasContent && pieceIndex == 0) ? 1 : 0
+                if currentHasContent && currentLength + separatorLength + pieceLength > targetLength {
                     chunks.append(current)
                     current = ""
                     currentLength = 0
+                    currentHasContent = false
                 } else if separatorLength == 1 {
                     current.append("\n")
                     currentLength += 1
                 }
                 current.append(contentsOf: piece)
                 currentLength += pieceLength
+                currentHasContent = true
             }
         }
-        if currentLength > 0 || chunks.isEmpty {
+        if currentHasContent || chunks.isEmpty {
             chunks.append(current)
         }
         return chunks

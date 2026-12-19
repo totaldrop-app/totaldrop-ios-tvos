@@ -798,6 +798,37 @@ struct IOSAppModelStateMachineTests {
         #expect(!fm.fileExists(atPath: claimed.path))
     }
 
+    @Test("Manifest ingestion accepts a regular file named .ingested-notes.txt inside a share batch")
+    @MainActor
+    func manifestIngestionAcceptsIngestedPrefixedFilename() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("td-ingest-name-\(UUID().uuidString)", isDirectory: true)
+        let slot = root.appendingPathComponent("SharedInbox/share-B", isDirectory: true)
+        try fm.createDirectory(at: slot, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let staged = slot.appendingPathComponent(".ingested-notes.txt")
+        try Data("ok".utf8).write(to: staged)
+        let manifest: [String: Any] = [
+            "appGroup": IOSAppModel.appGroupID,
+            "entries": [[
+                "stagedPath": staged.path,
+                "safeName": ".ingested-notes.txt",
+                "collisionKey": ".ingested-notes.txt",
+                "byteSize": 2,
+            ]],
+        ]
+        try JSONSerialization.data(withJSONObject: manifest)
+            .write(to: root.appendingPathComponent("SharedInbox/manifest.json"))
+
+        let model = IOSAppModel(bridge: MockSessionBridge(), registerBackgroundTasks: false)
+        model.ingestShareExtensionManifest(in: root, fileManager: fm)
+        #expect(model.selectedURLs.count == 1)
+        let claimed = try #require(model.selectedURLs.first)
+        #expect(claimed.lastPathComponent == ".ingested-notes.txt")
+        #expect(fm.fileExists(atPath: claimed.path))
+    }
+
     @Test("Deallocating the model mid-transfer destroys the active Rust session")
     @MainActor
     func deallocationDestroysActiveSession() async {

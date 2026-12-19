@@ -825,6 +825,7 @@ public final class IOSAppModel {
             bannerMessage = l10n("errorOther", fallback: "The shared items could not be verified and were ignored.")
             return
         }
+        let inboxPrefix = inbox.resolvingSymlinksInPath().standardizedFileURL.path + "/"
         var validatedURLs: [URL] = []
         validatedURLs.reserveCapacity(entries.count)
         for entry in entries {
@@ -834,8 +835,18 @@ public final class IOSAppModel {
                 fileManager: fm
             ),
                 confinedURL.lastPathComponent != "manifest.json",
-                !confinedURL.lastPathComponent.hasPrefix(".manifest-consuming-"),
-                !confinedURL.pathComponents.contains(where: { $0.hasPrefix(Self.ingestedDirectoryPrefix) })
+                !confinedURL.lastPathComponent.hasPrefix(".manifest-consuming-")
+            else {
+                bannerMessage = l10n("errorOther", fallback: "The shared items could not be verified and were ignored.")
+                return
+            }
+            let confinedPath = confinedURL.resolvingSymlinksInPath().standardizedFileURL.path
+            guard confinedPath.hasPrefix(inboxPrefix),
+                let firstRelComponent = confinedPath
+                    .dropFirst(inboxPrefix.count)
+                    .split(separator: "/", maxSplits: 1)
+                    .first,
+                !firstRelComponent.hasPrefix(Self.ingestedDirectoryPrefix)
             else {
                 bannerMessage = l10n("errorOther", fallback: "The shared items could not be verified and were ignored.")
                 return

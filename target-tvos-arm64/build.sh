@@ -6,7 +6,7 @@
 # (aarch64-apple-tvos-sim) build unit.
 #
 # Note: Apple tvOS targets are Tier 3 in upstream rustc, so `rust-src` +
-# `-Z build-std=std,panic_abort` is used when prebuilt std components are absent.
+# `-Z build-std=std,panic_unwind` is used when prebuilt std components are absent.
 
 set -euo pipefail
 
@@ -26,12 +26,11 @@ build_tvos_slice() {
       --release \
       --locked
   else
-    # Tier-3 fallback using rust-src for stdlib synthesis on tvOS. Building std with
-    # only `panic_abort` requires compiling every crate with `-C panic=abort`.
+    # Tier-3 fallback using rust-src for stdlib synthesis on tvOS. Build with
+    # `panic_unwind` so `catch_unwind` FFI guards preserve panic containment.
     RUSTUP_TOOLCHAIN="${TVOS_BUILD_STD_TOOLCHAIN:-nightly}" \
-    RUSTFLAGS="${RUSTFLAGS:-} -C panic=abort" \
     cargo build \
-      -Z build-std=std,panic_abort \
+      -Z build-std=std,panic_unwind \
       --manifest-path "${ROOT_DIR}/Cargo.toml" \
       --package totaldrop-apple-mobile-ffi \
       --target "${target}" \
