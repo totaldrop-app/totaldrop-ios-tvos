@@ -263,7 +263,7 @@ public struct SendView: View {
             Text(message)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
-                model.selectedURLs.removeAll()
+                model.clearSelectedURLs()
                 model.phase = .idle
             } label: {
                 Text("Done")

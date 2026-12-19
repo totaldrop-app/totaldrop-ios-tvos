@@ -26,8 +26,11 @@ build_tvos_slice() {
       --release \
       --locked
   else
-    # Tier-3 fallback using rust-src for stdlib synthesis on tvOS.
-    RUSTUP_TOOLCHAIN="${TVOS_BUILD_STD_TOOLCHAIN:-nightly}" cargo build \
+    # Tier-3 fallback using rust-src for stdlib synthesis on tvOS. Building std with
+    # only `panic_abort` requires compiling every crate with `-C panic=abort`.
+    RUSTUP_TOOLCHAIN="${TVOS_BUILD_STD_TOOLCHAIN:-nightly}" \
+    RUSTFLAGS="${RUSTFLAGS:-} -C panic=abort" \
+    cargo build \
       -Z build-std=std,panic_abort \
       --manifest-path "${ROOT_DIR}/Cargo.toml" \
       --package totaldrop-apple-mobile-ffi \

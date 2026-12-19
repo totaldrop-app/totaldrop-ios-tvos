@@ -127,19 +127,21 @@ jobs:
               -configuration Release \
               CODE_SIGNING_ALLOWED=NO
           )
-          if xcrun --sdk appletvsimulator --show-sdk-path >/dev/null 2>&1; then
-            (
-              cd "${ROOT_DIR}/ui-swiftui-tvos"
-              xcodebuild -list
-              xcodebuild build \
-                -scheme TotalDropTV \
-                -destination "generic/platform=tvOS Simulator" \
-                -configuration Release \
-                CODE_SIGNING_ALLOWED=NO
-            )
-          else
-            echo "::warning::appletvsimulator SDK not installed on this runner image; skipping TotalDropTV SDK compile"
+          # SwiftPM library products compile without a link step; the FFI link surface
+          # (Swift call sites vs. header vs. Rust exports) is verified by check-versions.py.
+          if ! xcrun --sdk appletvsimulator --show-sdk-path >/dev/null 2>&1; then
+            echo "::error::appletvsimulator SDK is not installed on this runner image; TotalDropTV cannot be compiled"
+            exit 1
           fi
+          (
+            cd "${ROOT_DIR}/ui-swiftui-tvos"
+            xcodebuild -list
+            xcodebuild build \
+              -scheme TotalDropTV \
+              -destination "generic/platform=tvOS Simulator" \
+              -configuration Release \
+              CODE_SIGNING_ALLOWED=NO
+          )
       - name: Run live Swift 6 + Rust FFI tests on iPhone Simulator
         run: |
           ROOT_DIR="$PWD"

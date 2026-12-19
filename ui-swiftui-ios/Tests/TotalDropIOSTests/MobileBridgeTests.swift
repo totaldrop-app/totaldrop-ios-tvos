@@ -449,6 +449,25 @@ struct BackgroundTransferLifecycleTests {
         lifecycle.finishActiveTask(success: true)
         #expect(secondTask.recordedCompletions == [true])
     }
+
+    @Test("System-expiration stop leaves BGTask completion to the expiring token")
+    @MainActor
+    func expiredStopDoesNotCompleteReplacementTask() {
+        let lifecycle = BackgroundTransferLifecycle()
+        let model = IOSAppModel(
+            bridge: MockSessionBridge(),
+            registerBackgroundTasks: false,
+            backgroundLifecycle: lifecycle
+        )
+        let replacement = MockBackgroundTask()
+        lifecycle.handleTaskLaunch(replacement) { _ in }
+
+        model.stopTransfer(expiredBySystem: true)
+        #expect(replacement.recordedCompletions.isEmpty)
+
+        lifecycle.finishActiveTask(success: true)
+        #expect(replacement.recordedCompletions == [true])
+    }
 }
 
 private final class MockSessionBridge: MobileBridgeProtocol, @unchecked Sendable {
@@ -724,5 +743,76 @@ struct IOSAppModelStateMachineTests {
         model.ingestShareExtensionManifest(in: root, fileManager: fm)
         #expect(model.selectedURLs.isEmpty)
         #expect(model.bannerMessage != nil)
+    }
+
+    @Test("Share ingestion resets a finished phase and moves files into a private per-ingestion directory")
+    @MainActor
+    func ingestionResetsPhaseAndClaimsFiles() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("td-ingest-\(UUID().uuidString)", isDirectory: true)
+        let slot = root.appendingPathComponent("SharedInbox/share-A/0", isDirectory: true)
+        try fm.createDirectory(at: slot, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let staged = slot.appendingPathComponent("photo.jpg")
+        try Data("hello".utf8).write(to: staged)
+        let manifest: [String: Any] = [
+            "appGroup": IOSAppModel.appGroupID,
+            "entries": [[
+                "stagedPath": staged.path,
+                "safeName": "photo.jpg",
+                "collisionKey": "photo.jpg",
+                "byteSize": 5,
+            ]],
+        ]
+        try JSONSerialization.data(withJSONObject: manifest)
+            .write(to: root.appendingPathComponent("SharedInbox/manifest.json"))
+
+        let model = IOSAppModel(bridge: MockSessionBridge(), registerBackgroundTasks: false)
+        model.phase = .finished(
+            message: "Done",
+            receivedText: nil,
+            fullReceivedText: nil,
+            textShortened: false,
+            filesFailed: 0,
+            placedFiles: []
+        )
+        model.bannerMessage = "Previous banner"
+        model.selectedTab = .receive
+
+        model.ingestShareExtensionManifest(in: root, fileManager: fm)
+
+        #expect(model.phase == .idle)
+        #expect(model.bannerMessage == nil)
+        #expect(model.selectedTab == .send)
+        #expect(model.selectedURLs.count == 1)
+        let claimed = try #require(model.selectedURLs.first)
+        #expect(claimed.lastPathComponent == "photo.jpg")
+        #expect(claimed.pathComponents.contains { $0.hasPrefix(IOSAppModel.ingestedDirectoryPrefix) })
+        #expect(fm.fileExists(atPath: claimed.path))
+        #expect(!fm.fileExists(atPath: staged.path))
+        #expect(!fm.fileExists(atPath: root.appendingPathComponent("SharedInbox/share-A").path))
+
+        model.clearSelectedURLs()
+        #expect(model.selectedURLs.isEmpty)
+        #expect(!fm.fileExists(atPath: claimed.path))
+    }
+
+    @Test("Deallocating the model mid-transfer destroys the active Rust session")
+    @MainActor
+    func deallocationDestroysActiveSession() async {
+        let mock = MockSessionBridge()
+        do {
+            let model = IOSAppModel(bridge: mock, registerBackgroundTasks: false)
+            model.startSendText("hello")
+            #expect(model.phase.isBusy)
+            #expect(mock.destroyed.isEmpty)
+        }
+        // The poll task holds the model only weakly between iterations.
+        for _ in 0..<200 {
+            if !mock.destroyed.isEmpty { break }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(mock.destroyed == [100])
     }
 }

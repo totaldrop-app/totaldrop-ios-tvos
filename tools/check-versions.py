@@ -11,7 +11,12 @@ Enforces single-source parity across:
       * ui-swiftui-ios/Sources/CTotalDropAppleMobileFFI/include/totaldrop_apple_mobile_ffi.h
       * ui-swiftui-tvos/Sources/CTotalDropAppleMobileFFI/include/totaldrop_apple_mobile_ffi.h
   - target-ios-arm64/Info.plist and target-tvos-arm64/Info.plist
-    (`CFBundleShortVersionString` == APP_VERSION, numeric `CFBundleVersion` == BUILD_NUMBER)
+    (strictly numeric `CFBundleShortVersionString` == APPLE_SHORT_VERSION,
+    `TotalDropDisplayVersion` == APP_VERSION, numeric `CFBundleVersion` == BUILD_NUMBER,
+    explicit `ITSAppUsesNonExemptEncryption` = true)
+  - FFI link surface: every `totaldrop_mobile_*` symbol referenced by the iOS, Share
+    Extension, or tvOS Swift sources is declared in the C header and exported with
+    `#[unsafe(no_mangle)]` by the Rust FFI crate (SwiftPM library builds do not link)
   - target-ios-*/build.sh and target-tvos-arm64/{build.sh,build-xcframework.sh}
   - all 6 subplatforms/*/*/RECIPE.toml and .github/workflows/pkg-*.yml (pinned macos-15 + Node 24 actions)
   - .github/workflows/ci.yml (pinned macos-15, zero unpinned macos-latest)
@@ -101,6 +106,34 @@ def main() -> int:
         fail("totaldrop_apple_mobile_ffi.h drifted between Rust FFI crate and ui-swiftui-ios")
     if tvos_hdr.read_bytes() != rust_hdr_bytes:
         fail("totaldrop_apple_mobile_ffi.h drifted between Rust FFI crate and ui-swiftui-tvos")
+
+    # 2b. FFI link surface: SwiftPM library products compile to objects without a link
+    #     step, so verify statically that every symbol the Swift sources call is both
+    #     declared in the header and exported by the Rust staticlib.
+    symbol_re = re.compile(r"\btotaldrop_mobile_[a-z0-9_]+\b")
+    header_text = rust_hdr_bytes.decode("utf-8")
+    declared = set(re.findall(r"\b(totaldrop_mobile_[a-z0-9_]+)\s*\(", header_text))
+    exported: set[str] = set()
+    for rs_path in sorted((REPO_ROOT / "crates/totaldrop-apple-mobile-ffi/src").rglob("*.rs")):
+        exported.update(
+            re.findall(
+                r"#\[unsafe\(no_mangle\)\]\s*pub\s+(?:unsafe\s+)?extern\s+\"C\"\s+fn\s+(totaldrop_mobile_[a-z0-9_]+)",
+                rs_path.read_text(encoding="utf-8"),
+            )
+        )
+    if not declared or not exported:
+        fail("could not discover FFI declarations in the C header or Rust exports")
+    if declared != exported:
+        fail(
+            "C header declarations and Rust #[unsafe(no_mangle)] exports differ: "
+            f"header-only={sorted(declared - exported)}, rust-only={sorted(exported - declared)}"
+        )
+    for swift_root in ("ui-swiftui-ios/Sources", "ui-swiftui-tvos/Sources"):
+        for swift_path in sorted((REPO_ROOT / swift_root).rglob("*.swift")):
+            referenced = set(symbol_re.findall(swift_path.read_text(encoding="utf-8")))
+            missing = sorted(referenced - exported)
+            if missing:
+                fail(f"{swift_path.relative_to(REPO_ROOT)}: calls unexported FFI symbols {missing}")
 
     # 3. Info.plist versions (strictly numeric CFBundleShortVersionString + SemVer TotalDropDisplayVersion
     #    + strictly numeric CFBundleVersion + explicit ITSAppUsesNonExemptEncryption=true)

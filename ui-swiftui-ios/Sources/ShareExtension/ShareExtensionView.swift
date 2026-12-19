@@ -42,8 +42,8 @@ public struct ShareExtensionView: View {
 
                     if skippedCount > 0 {
                         Text(skippedCount == 1
-                             ? "One shared item could not be read and was left out."
-                             : "\(skippedCount) shared items could not be read and were left out.")
+                             ? "One shared item could not be read or has an unsupported name and was left out."
+                             : "\(skippedCount) shared items could not be read or have unsupported names and were left out.")
                             .font(.footnote)
                             .foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)
@@ -87,9 +87,104 @@ public struct ShareExtensionView: View {
 public enum ShareExtensionManifestStaging {
     public static let appGroupID = "group.app.totaldrop.ios"
 
+    /// Prefix of the unique per-share staging directory under `SharedInbox`.
+    public static let shareDirectoryPrefix = "share-"
+
+    /// Staging directories older than this are treated as orphans from an earlier
+    /// share whose manifest was replaced before the app consumed it.
+    static let staleShareDirectoryAge: TimeInterval = 10 * 60
+
+    private static let windowsReservedNames: Set<String> = [
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ]
+
+    private static let forbiddenFilenameScalars: Set<Unicode.Scalar> = [
+        "/", "\\", "\u{0000}", ":", "<", ">", "\"", "|", "?", "*",
+    ]
+
+    private static func isBidiControlScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        return v == 0x061C
+            || v == 0x200E
+            || v == 0x200F
+            || (0x202A...0x202E).contains(v)
+            || (0x2066...0x2069).contains(v)
+    }
+
+    private static func isHiddenOrControlScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        if v == 0x200C || v == 0x200D {
+            return false
+        }
+        if (0xFDD0...0xFDEF).contains(v) || (v & 0xFFFE) == 0xFFFE {
+            return true
+        }
+        switch scalar.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Mirrors `IOSAppModel.isSafeSingleFilename` (and `totaldrop_proto::validate_path`).
+    /// The extension target does not link the Rust FFI, so the rules are duplicated
+    /// here to keep names the app would reject out of the manifest entirely.
+    public static func isProtocolSafeFilename(_ raw: String) -> Bool {
+        let seg = raw.precomposedStringWithCanonicalMapping
+        guard !seg.isEmpty, seg != ".", seg != "..", seg.utf8.count <= 255 else {
+            return false
+        }
+        if seg.hasSuffix(".") || seg.hasSuffix(" ") {
+            return false
+        }
+        for scalar in seg.unicodeScalars {
+            if forbiddenFilenameScalars.contains(scalar)
+                || isBidiControlScalar(scalar)
+                || isHiddenOrControlScalar(scalar)
+            {
+                return false
+            }
+        }
+        var trimmedStem = seg.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        while let lastScalar = trimmedStem.unicodeScalars.last, lastScalar.properties.isWhitespace {
+            trimmedStem.unicodeScalars.removeLast()
+        }
+        if windowsReservedNames.contains(trimmedStem.uppercased()) {
+            return false
+        }
+        return true
+    }
+
+    /// Removes `share-*` directories left by earlier shares whose manifest was
+    /// overwritten before the app ingested it. Recent directories are kept so a
+    /// concurrent app-side ingestion is never disturbed.
+    static func removeStaleShareDirectories(in inbox: URL, now: Date = Date(), fileManager fm: FileManager = .default) {
+        guard let names = try? fm.contentsOfDirectory(atPath: inbox.path) else { return }
+        for name in names where name.hasPrefix(shareDirectoryPrefix) {
+            let dir = inbox.appendingPathComponent(name, isDirectory: true)
+            guard let attrs = try? fm.attributesOfItem(atPath: dir.path),
+                  (attrs[.type] as? FileAttributeType) == .typeDirectory,
+                  let modified = attrs[.modificationDate] as? Date,
+                  now.timeIntervalSince(modified) > staleShareDirectoryAge
+            else {
+                continue
+            }
+            try? fm.removeItem(at: dir)
+        }
+    }
+
     public static func stageSecurityScopedURLs(_ urls: [URL], containerRoot: URL) -> (names: [String], skipped: Int) {
+        let fm = FileManager.default
         let inbox = containerRoot.appendingPathComponent("SharedInbox", isDirectory: true)
-        try? FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: inbox, withIntermediateDirectories: true)
+        removeStaleShareDirectories(in: inbox, fileManager: fm)
+
+        // Each share stages into its own unique directory so a second share can never
+        // overwrite bytes the app has not consumed yet from the first one.
+        let shareDir = inbox.appendingPathComponent("\(shareDirectoryPrefix)\(UUID().uuidString)", isDirectory: true)
 
         var entries: [[String: Any]] = []
         var acceptedNames: [String] = []
@@ -105,24 +200,19 @@ public enum ShareExtensionManifestStaging {
             }
             let safeName = url.lastPathComponent.precomposedStringWithCanonicalMapping
             let collisionKey = safeName.lowercased()
-            guard !safeName.isEmpty,
-                  safeName != ".",
-                  safeName != "..",
+            guard isProtocolSafeFilename(safeName),
                   !seenCollisionKeys.contains(collisionKey)
             else {
                 skipped += 1
                 continue
             }
 
-            let slotDir = inbox.appendingPathComponent("\(index)", isDirectory: true)
+            let slotDir = shareDir.appendingPathComponent("\(index)", isDirectory: true)
             let dest = slotDir.appendingPathComponent(safeName)
             do {
-                try FileManager.default.createDirectory(at: slotDir, withIntermediateDirectories: true)
-                if FileManager.default.fileExists(atPath: dest.path) {
-                    try FileManager.default.removeItem(at: dest)
-                }
-                try FileManager.default.copyItem(at: url, to: dest)
-                let attrs = try FileManager.default.attributesOfItem(atPath: dest.path)
+                try fm.createDirectory(at: slotDir, withIntermediateDirectories: true)
+                try fm.copyItem(at: url, to: dest)
+                let attrs = try fm.attributesOfItem(atPath: dest.path)
                 let size = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
                 seenCollisionKeys.insert(collisionKey)
                 acceptedNames.append(safeName)
@@ -133,8 +223,13 @@ public enum ShareExtensionManifestStaging {
                     "byteSize": size,
                 ])
             } catch {
+                try? fm.removeItem(at: slotDir)
                 skipped += 1
             }
+        }
+
+        if entries.isEmpty {
+            try? fm.removeItem(at: shareDir)
         }
 
         let manifest: [String: Any] = [

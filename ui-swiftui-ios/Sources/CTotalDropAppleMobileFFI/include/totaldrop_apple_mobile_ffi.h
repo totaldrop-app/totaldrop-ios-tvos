@@ -131,7 +131,8 @@ uint64_t totaldrop_mobile_session_start_send_text(
  * Starts an asynchronous receive session for `code_or_link`.
  *
  * Returns `0` synchronously only for a rejected start (NULL, empty/whitespace,
- * or non-UTF-8 `code_or_link`, invalid `config_json`, or internal runtime
+ * or non-UTF-8 `code_or_link`, non-UTF-8 or invalid `config_json`, non-UTF-8
+ * `preferred_langs_json` or `numeric_locale`, or internal runtime
  * initialization failure). A non-empty syntactically invalid code (for example
  * `"not-a-code"`) returns a non-zero handle and publishes a localized `failed`
  * NDJSON event asynchronously; callers must poll events to observe it.

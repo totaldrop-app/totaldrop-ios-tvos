@@ -43,6 +43,7 @@ public enum TvSessionPhase: Equatable, Sendable {
     case completed(
         summary: String,
         receivedText: String?,
+        fullReceivedText: String?,
         textShortened: Bool,
         filesFailed: Int,
         placedFiles: [String]
@@ -55,6 +56,38 @@ public enum TvSessionPhase: Equatable, Sendable {
             return false
         case .waitingToPair, .connecting, .offerReady, .transferring:
             return true
+        }
+    }
+}
+
+/// Owns the live Rust session handle so it is destroyed even when the `@MainActor`
+/// model is deallocated mid-transfer: a nonisolated `deinit` cannot read the
+/// model's isolated state, so the handle lives in this lock-protected box instead.
+final class TvActiveSessionOwner: @unchecked Sendable {
+    private let lock = NSLock()
+    private let bridge: any MobileBridgeProtocol
+    private var storedHandle: UInt64 = 0
+
+    init(bridge: any MobileBridgeProtocol) {
+        self.bridge = bridge
+    }
+
+    var handle: UInt64 {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedHandle
+        }
+        set {
+            lock.lock()
+            storedHandle = newValue
+            lock.unlock()
+        }
+    }
+
+    deinit {
+        if storedHandle != 0 {
+            _ = bridge.destroySession(handle: storedHandle)
         }
     }
 }
@@ -86,7 +119,11 @@ public final class TvAppModel {
     public var versionInfo: RustMobileVersionInfo?
 
     private let bridge: any MobileBridgeProtocol
-    private var activeSessionHandle: UInt64 = 0
+    private let sessionOwner: TvActiveSessionOwner
+    private var activeSessionHandle: UInt64 {
+        get { sessionOwner.handle }
+        set { sessionOwner.handle = newValue }
+    }
     private var activeSessionIsSending: Bool = false
     private var activeVerificationWords: [String] = []
     private var activeOfferIsText: Bool = false
@@ -99,6 +136,7 @@ public final class TvAppModel {
         numericLocale: String? = Locale.current.identifier
     ) {
         self.bridge = bridge
+        self.sessionOwner = TvActiveSessionOwner(bridge: bridge)
         let langs = preferredLanguages.isEmpty ? ["en"] : preferredLanguages
         let bundle = bridge.loadUIBundle(preferredLanguages: langs, numericLocale: numericLocale)
         self.uiBundle = bundle
@@ -280,7 +318,7 @@ public final class TvAppModel {
             let isText,
             let savedTo,
             let placed,
-            _,
+            let receivedText,
             let sanitizedText,
             let textShortened,
             _
@@ -311,9 +349,13 @@ public final class TvAppModel {
             } else {
                 summary = "Sent and verified (\(formattedBytes))."
             }
+            // tvOS has no pasteboard, so keep the full text (controls revealed)
+            // whenever the preview was shortened and let the receiver expand it.
+            let fullText = textShortened ? receivedText.map(Self.revealHiddenControls) : nil
             phase = .completed(
                 summary: summary,
                 receivedText: sanitizedText,
+                fullReceivedText: fullText,
                 textShortened: textShortened,
                 filesFailed: filesFailed,
                 placedFiles: placed
@@ -337,6 +379,43 @@ public final class TvAppModel {
             activeSessionHandle = 0
             _ = bridge.destroySession(handle: handle)
         }
+    }
+
+    private nonisolated static func isHiddenOrControlScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        if v == 0x200C || v == 0x200D {
+            return false
+        }
+        if (0xFDD0...0xFDEF).contains(v) || (v & 0xFFFE) == 0xFFFE {
+            return true
+        }
+        switch scalar.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Reveals control, Bidi, format, separator, and noncharacter scalars as `<U+XXXX>`
+    /// (matching `totaldrop_l10n::reveal_controls`, without the preview length cap)
+    /// before untrusted received text is rendered. Line feeds and tabs stay visible
+    /// as layout so multi-line notes remain readable.
+    nonisolated static func revealHiddenControls(_ raw: String) -> String {
+        var out = ""
+        out.reserveCapacity(raw.utf8.count)
+        for scalar in raw.unicodeScalars {
+            if scalar == "\n" || scalar == "\t" {
+                out.unicodeScalars.append(scalar)
+            } else if isHiddenOrControlScalar(scalar) {
+                let hex = String(scalar.value, radix: 16, uppercase: true)
+                let padded = hex.count < 4 ? String(repeating: "0", count: 4 - hex.count) + hex : hex
+                out.append("<U+\(padded)>")
+            } else {
+                out.unicodeScalars.append(scalar)
+            }
+        }
+        return out
     }
 
     private func updateIdleTimer() {

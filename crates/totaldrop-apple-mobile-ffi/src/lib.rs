@@ -1588,7 +1588,18 @@ mod tests {
         let dec_send_end = poll_events_until(dec_send, Duration::from_secs(10), |ev| {
             ev["event"] == "failed" || ev["event"] == "declined" || ev["event"] == "done"
         });
-        assert_ne!(dec_send_end.last().unwrap()["event"], "done");
+        // The sender maps `CoreError::Rejected` to a `failed` event carrying the localized
+        // `errorDeclined` headline; a peer-left/disconnect outcome must not satisfy this.
+        let expected_declined =
+            AppleMobileL10n::from_apple_preferences(&["en-US".to_owned()], Some("en_US"))
+                .text("errorDeclined");
+        let dec_last = dec_send_end.last().unwrap();
+        assert_eq!(dec_last["event"], "failed", "sender end event: {dec_last}");
+        assert_eq!(
+            dec_last["headline"].as_str(),
+            Some(expected_declined.as_str()),
+            "sender must observe errorDeclined, got: {dec_last}"
+        );
         assert_eq!(totaldrop_mobile_session_destroy(dec_send), FFI_OK);
 
         rv_task.abort();

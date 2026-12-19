@@ -328,7 +328,6 @@ pub(crate) fn start_send_files(
         return 0;
     };
     let entry = SessionEntry::new();
-    let handle = register_session(Arc::clone(&entry));
     let ctx = Arc::new(SessionContext { l10n, strings });
     let task_entry = Arc::clone(&entry);
     let task_ctx = Arc::clone(&ctx);
@@ -348,8 +347,10 @@ pub(crate) fn start_send_files(
         run_prepared_send(prepared, false, task_entry, task_ctx).await;
     });
 
+    // Store the task before publishing the handle so a concurrent `destroy` on the
+    // freshly returned handle always finds (and aborts) the JoinHandle.
     *lock_unpoisoned(&entry.task) = Some(join);
-    handle
+    register_session(entry)
 }
 
 pub(crate) fn start_send_text(
@@ -362,7 +363,6 @@ pub(crate) fn start_send_text(
         return 0;
     };
     let entry = SessionEntry::new();
-    let handle = register_session(Arc::clone(&entry));
     let ctx = Arc::new(SessionContext { l10n, strings });
     let task_entry = Arc::clone(&entry);
     let task_ctx = Arc::clone(&ctx);
@@ -396,8 +396,10 @@ pub(crate) fn start_send_text(
         run_prepared_send(prepared, true, task_entry, task_ctx).await;
     });
 
+    // Store the task before publishing the handle so a concurrent `destroy` on the
+    // freshly returned handle always finds (and aborts) the JoinHandle.
     *lock_unpoisoned(&entry.task) = Some(join);
-    handle
+    register_session(entry)
 }
 
 async fn run_prepared_send(
@@ -462,7 +464,6 @@ pub(crate) fn start_receive(
         return 0;
     };
     let entry = SessionEntry::new();
-    let handle = register_session(Arc::clone(&entry));
     let ctx = Arc::new(SessionContext { l10n, strings });
     let task_entry = Arc::clone(&entry);
     let task_ctx = Arc::clone(&ctx);
@@ -678,8 +679,10 @@ pub(crate) fn start_receive(
         }
     });
 
+    // Store the task before publishing the handle so a concurrent `destroy` on the
+    // freshly returned handle always finds (and aborts) the JoinHandle.
     *lock_unpoisoned(&entry.task) = Some(join);
-    handle
+    register_session(entry)
 }
 
 pub(crate) fn accept_offer(handle: u64, dest_dir: Option<PathBuf>) -> i32 {

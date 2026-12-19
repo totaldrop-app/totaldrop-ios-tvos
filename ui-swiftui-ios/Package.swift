@@ -59,7 +59,7 @@ let package = Package(
         ),
         .testTarget(
             name: "TotalDropIOSTests",
-            dependencies: ["TotalDropIOS", "CTotalDropAppleMobileFFI"],
+            dependencies: ["TotalDropIOS", "ShareExtension", "CTotalDropAppleMobileFFI"],
             path: "Tests/TotalDropIOSTests",
             swiftSettings: [
                 .swiftLanguageMode(.v6),

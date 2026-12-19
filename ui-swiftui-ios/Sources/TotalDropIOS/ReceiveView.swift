@@ -182,7 +182,7 @@ public struct ReceiveView: View {
             .padding(12)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
 
-            ForEach(names.prefix(10), id: \.self) { name in
+            ForEach(Array(names.prefix(10).enumerated()), id: \.offset) { _, name in
                 Text("• \(name)")
                     .font(.callout.monospaced())
                     .fixedSize(horizontal: false, vertical: true)
@@ -261,7 +261,7 @@ public struct ReceiveView: View {
                     Text("Saved files")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    ForEach(placedFiles.prefix(10), id: \.self) { file in
+                    ForEach(Array(placedFiles.prefix(10).enumerated()), id: \.offset) { _, file in
                         Text("• \(file)")
                             .font(.caption.monospaced())
                             .fixedSize(horizontal: false, vertical: true)

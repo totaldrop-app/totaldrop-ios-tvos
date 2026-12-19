@@ -28,6 +28,24 @@ public struct TvSendView: View {
             }
 
             switch model.phase {
+            case .connecting:
+                VStack(spacing: 28) {
+                    ProgressView()
+                        .scaleEffect(1.6)
+                        .accessibilityHidden(true)
+                    Text(model.uiBundle.text("receiveConnecting", fallback: "Connecting securely…"))
+                        .font(.title3.weight(.semibold))
+                    Button(role: .destructive) {
+                        model.cancelOrReset()
+                    } label: {
+                        Text(model.uiBundle.text("cancel", fallback: "Cancel"))
+                            .padding(.horizontal, 40)
+                            .padding(.vertical, 16)
+                    }
+                    .buttonStyle(.card)
+                    .focused($focusedSlot, equals: .cancelAction)
+                }
+                .defaultFocus($focusedSlot, .cancelAction)
             case .waitingToPair(let code, let qrPayload):
                 pairingCards(code: code, qrPayload: qrPayload)
             case .transferring(let percent, let summary, let words):
@@ -51,7 +69,7 @@ public struct TvSendView: View {
                     .buttonStyle(.card)
                     .focused($focusedSlot, equals: .cancelAction)
                 }
-            case .completed(let summary, _, _, let filesFailed, _):
+            case .completed(let summary, _, _, _, let filesFailed, _):
                 VStack(spacing: 24) {
                     if filesFailed == 0 {
                         Label("Sent and verified", systemImage: "checkmark.seal.fill")

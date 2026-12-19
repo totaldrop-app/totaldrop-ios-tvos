@@ -172,6 +172,38 @@ private final class SecurityScopeTracker: @unchecked Sendable {
     }
 }
 
+/// Owns the live Rust session handle so it is destroyed even when the `@MainActor`
+/// model is deallocated mid-transfer: a nonisolated `deinit` cannot read the
+/// model's isolated state, so the handle lives in this lock-protected box instead.
+final class ActiveSessionOwner: @unchecked Sendable {
+    private let lock = NSLock()
+    private let bridge: any MobileBridgeProtocol
+    private var storedHandle: UInt64 = 0
+
+    init(bridge: any MobileBridgeProtocol) {
+        self.bridge = bridge
+    }
+
+    var handle: UInt64 {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedHandle
+        }
+        set {
+            lock.lock()
+            storedHandle = newValue
+            lock.unlock()
+        }
+    }
+
+    deinit {
+        if storedHandle != 0 {
+            _ = bridge.destroySession(handle: storedHandle)
+        }
+    }
+}
+
 /// Coordinates `BGContinuedProcessingTask` (iOS 26+) and `BGProcessingTask` fallback
 /// so active transfers started by the user continue across app switches and screen lock.
 @MainActor
@@ -196,6 +228,9 @@ public final class BackgroundTransferLifecycle {
             guard let lifecycle = self else { return }
             Task { @MainActor in
                 guard lifecycle.activeTaskSlot.isCurrent(token: token) else { return }
+                // The handler stops the session without completing "the current"
+                // task; only the expiring token is completed here, so a replacement
+                // task stored concurrently on the launch queue is never finished.
                 lifecycle.currentHandler?()
                 lifecycle.activeTaskSlot.complete(token: token, success: false)
             }
@@ -237,11 +272,16 @@ public final class BackgroundTransferLifecycle {
         activeTaskSlot.completeCurrent(success: success)
     }
 
-    public func cancelPendingRequests(taskSucceeded: Bool = true) {
+    /// Cancels queued requests and, unless `completeActiveTask` is false, completes
+    /// the active task. The system-expiration path passes false because it completes
+    /// the expiring task by its own token.
+    public func cancelPendingRequests(taskSucceeded: Bool = true, completeActiveTask: Bool = true) {
         #if os(iOS)
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.taskIdentifier)
         #endif
-        finishActiveTask(success: taskSucceeded)
+        if completeActiveTask {
+            finishActiveTask(success: taskSucceeded)
+        }
     }
 }
 
@@ -269,7 +309,13 @@ public final class IOSAppModel {
     private let bridge: any MobileBridgeProtocol
     let bgLifecycle: BackgroundTransferLifecycle
     private let securityScopes = SecurityScopeTracker()
-    private var activeSessionHandle: UInt64 = 0
+    private let sessionOwner: ActiveSessionOwner
+    private var activeSessionHandle: UInt64 {
+        get { sessionOwner.handle }
+        set { sessionOwner.handle = newValue }
+    }
+    /// Private per-ingestion copy of shared files (`SharedInbox/.ingested-<UUID>`).
+    @ObservationIgnored private var ingestedShareDirectory: URL?
     private var activeSessionIsSending: Bool = false
     private var activeVerificationWords: [String] = []
     private var activeOfferIsText: Bool = false
@@ -284,6 +330,7 @@ public final class IOSAppModel {
         backgroundLifecycle: BackgroundTransferLifecycle? = nil
     ) {
         self.bridge = bridge
+        self.sessionOwner = ActiveSessionOwner(bridge: bridge)
         self.bgLifecycle = backgroundLifecycle
             ?? (registerBackgroundTasks ? .shared : BackgroundTransferLifecycle())
         let langs = preferredLanguages.isEmpty ? ["en"] : preferredLanguages
@@ -623,6 +670,10 @@ public final class IOSAppModel {
     public func clearSelectedURLs() {
         selectedURLs.removeAll()
         securityScopes.releaseAll()
+        if let dir = ingestedShareDirectory {
+            ingestedShareDirectory = nil
+            try? FileManager.default.removeItem(at: dir)
+        }
     }
 
     /// Parses an incoming Universal Link (`https://totaldrop.app/r#<code>`) or `totaldrop://r/<code>`
@@ -783,19 +834,97 @@ public final class IOSAppModel {
                 fileManager: fm
             ),
                 confinedURL.lastPathComponent != "manifest.json",
-                !confinedURL.lastPathComponent.hasPrefix(".manifest-consuming-")
+                !confinedURL.lastPathComponent.hasPrefix(".manifest-consuming-"),
+                !confinedURL.pathComponents.contains(where: { $0.hasPrefix(Self.ingestedDirectoryPrefix) })
             else {
                 bannerMessage = l10n("errorOther", fallback: "The shared items could not be verified and were ignored.")
                 return
             }
             validatedURLs.append(confinedURL)
         }
+        guard !validatedURLs.isEmpty else {
+            if let notice = parsed.notice, !notice.isEmpty {
+                bannerMessage = notice
+            }
+            return
+        }
+        // Move the verified files into a private per-ingestion directory so a later
+        // share cannot overwrite staged bytes before Rust reads them.
+        let ingestDir = inbox.appendingPathComponent(
+            "\(Self.ingestedDirectoryPrefix)\(UUID().uuidString)",
+            isDirectory: true
+        )
+        var claimedURLs: [URL] = []
+        claimedURLs.reserveCapacity(validatedURLs.count)
+        do {
+            try fm.createDirectory(at: ingestDir, withIntermediateDirectories: false)
+            for (index, source) in validatedURLs.enumerated() {
+                let slot = ingestDir.appendingPathComponent("\(index)", isDirectory: true)
+                try fm.createDirectory(at: slot, withIntermediateDirectories: false)
+                let dest = slot.appendingPathComponent(source.lastPathComponent, isDirectory: false)
+                try fm.moveItem(at: source, to: dest)
+                claimedURLs.append(dest)
+                Self.removeEmptyStagingDirectories(
+                    startingAt: source.deletingLastPathComponent(),
+                    within: inbox,
+                    fileManager: fm
+                )
+            }
+        } catch {
+            try? fm.removeItem(at: ingestDir)
+            bannerMessage = l10n("errorOther", fallback: "The shared items could not be verified and were ignored.")
+            return
+        }
         clearSelectedURLs()
-        selectedURLs = validatedURLs
+        Self.removeStaleIngestedDirectories(in: inbox, keeping: ingestDir, fileManager: fm)
+        selectedURLs = claimedURLs
+        ingestedShareDirectory = ingestDir
+        // The busy guard above admits only .idle/.finished/.failed; reset the terminal
+        // phase so the new selection is not hidden behind the previous result card.
+        phase = .idle
         if let notice = parsed.notice, !notice.isEmpty {
             bannerMessage = notice
+        } else {
+            bannerMessage = nil
         }
         selectedTab = .send
+    }
+
+    nonisolated static let ingestedDirectoryPrefix = ".ingested-"
+
+    /// Removes now-empty staging directories left behind after a move, walking up
+    /// to (but never removing) `inbox`.
+    nonisolated static func removeEmptyStagingDirectories(
+        startingAt directory: URL,
+        within inbox: URL,
+        fileManager fm: FileManager
+    ) {
+        let inboxPath = inbox.resolvingSymlinksInPath().standardizedFileURL.path
+        var cursor = directory.resolvingSymlinksInPath().standardizedFileURL
+        for _ in 0..<64 {
+            let path = cursor.path
+            guard path.hasPrefix(inboxPath + "/"),
+                  let contents = try? fm.contentsOfDirectory(atPath: path),
+                  contents.isEmpty
+            else {
+                return
+            }
+            guard (try? fm.removeItem(at: cursor)) != nil else { return }
+            cursor = cursor.deletingLastPathComponent()
+        }
+    }
+
+    /// Deletes `.ingested-*` directories from earlier ingestions (including ones left
+    /// behind when the app was terminated) except the one now in use.
+    nonisolated static func removeStaleIngestedDirectories(
+        in inbox: URL,
+        keeping current: URL,
+        fileManager fm: FileManager
+    ) {
+        guard let names = try? fm.contentsOfDirectory(atPath: inbox.path) else { return }
+        for name in names where name.hasPrefix(ingestedDirectoryPrefix) && name != current.lastPathComponent {
+            try? fm.removeItem(at: inbox.appendingPathComponent(name, isDirectory: true))
+        }
     }
 
     public func startSend() {
@@ -915,7 +1044,11 @@ public final class IOSAppModel {
         if activeSessionHandle != 0 {
             _ = bridge.stopSession(handle: activeSessionHandle)
         }
-        bgLifecycle.cancelPendingRequests(taskSucceeded: !expiredBySystem)
+        // On system expiration the lifecycle completes the expiring task by token.
+        bgLifecycle.cancelPendingRequests(
+            taskSucceeded: !expiredBySystem,
+            completeActiveTask: !expiredBySystem
+        )
         teardownActiveSession()
         if expiredBySystem {
             phase = .failed(

@@ -8,6 +8,7 @@ import SwiftUI
 public struct TvReceiveView: View {
     @Bindable var model: TvAppModel
     @FocusState private var focusedSlot: TvFocusSlot?
+    @State private var showFullText = false
 
     public init(model: TvAppModel) {
         self.model = model
@@ -46,10 +47,18 @@ public struct TvReceiveView: View {
                 )
             case .transferring(let percent, let summary, let words):
                 progressFocusCard(percent: percent, summary: summary, words: words)
-            case .completed(let summary, let receivedText, let textShortened, let filesFailed, let placedFiles):
+            case .completed(
+                let summary,
+                let receivedText,
+                let fullReceivedText,
+                let textShortened,
+                let filesFailed,
+                let placedFiles
+            ):
                 completedFocusCard(
                     summary: summary,
                     receivedText: receivedText,
+                    fullReceivedText: fullReceivedText,
                     textShortened: textShortened,
                     filesFailed: filesFailed,
                     placedFiles: placedFiles
@@ -62,6 +71,7 @@ public struct TvReceiveView: View {
         }
         .padding(60)
         .onExitCommand {
+            showFullText = false
             if model.phase != .idle {
                 model.cancelOrReset()
             }
@@ -162,7 +172,7 @@ public struct TvReceiveView: View {
                         .font(.callout)
                         .foregroundStyle(.orange)
                 }
-                ForEach(names.prefix(5), id: \.self) { item in
+                ForEach(Array(names.prefix(5).enumerated()), id: \.offset) { _, item in
                     Text(item)
                         .font(.callout.monospaced())
                         .foregroundStyle(.secondary)
@@ -223,6 +233,7 @@ public struct TvReceiveView: View {
     private func completedFocusCard(
         summary: String,
         receivedText: String?,
+        fullReceivedText: String?,
         textShortened: Bool,
         filesFailed: Int,
         placedFiles: [String]
@@ -253,12 +264,27 @@ public struct TvReceiveView: View {
                 }
                 .frame(maxWidth: 860, alignment: .leading)
             }
-            if textShortened {
+            let expanded = showFullText && fullReceivedText != nil
+            if textShortened && !expanded {
                 Text("Preview shortened to 16,384 characters.")
                     .font(.callout)
                     .foregroundStyle(.orange)
             }
-            if let receivedText, !receivedText.isEmpty {
+            if expanded, let fullReceivedText {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(Self.displayChunks(of: fullReceivedText).enumerated()), id: \.offset) { _, chunk in
+                            Text(chunk)
+                                .font(.body.monospaced())
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(20)
+                    .frame(maxWidth: 860, alignment: .leading)
+                }
+                .frame(maxWidth: 860, maxHeight: 360)
+                .focusable()
+            } else if let receivedText, !receivedText.isEmpty {
                 ScrollView {
                     Text(receivedText)
                         .font(.body.monospaced())
@@ -268,7 +294,19 @@ public struct TvReceiveView: View {
                 .frame(maxWidth: 860, maxHeight: 360)
                 .focusable()
             }
+            if textShortened, fullReceivedText != nil {
+                Button {
+                    showFullText.toggle()
+                } label: {
+                    Text(expanded ? "Show preview" : "Show full text")
+                        .padding(.horizontal, 36)
+                        .padding(.vertical, 14)
+                }
+                .buttonStyle(.card)
+                .focused($focusedSlot, equals: .verificationCard)
+            }
             Button {
+                showFullText = false
                 model.codeInput = ""
                 model.cancelOrReset()
             } label: {
@@ -280,6 +318,44 @@ public struct TvReceiveView: View {
             .focused($focusedSlot, equals: .primaryAction)
         }
         .defaultFocus($focusedSlot, .primaryAction)
+    }
+
+    /// Splits long text into line-aligned chunks so a `LazyVStack` renders only the
+    /// visible part of a large note instead of laying out one huge `Text`.
+    static func displayChunks(of text: String, targetLength: Int = 4_096) -> [String] {
+        var chunks: [String] = []
+        var current = ""
+        var currentLength = 0
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            // Cut over-long lines with bounded index walks so the work stays linear.
+            var pieces: [Substring] = []
+            var start = line.startIndex
+            while let cut = line.index(start, offsetBy: targetLength, limitedBy: line.endIndex),
+                  cut < line.endIndex
+            {
+                pieces.append(line[start..<cut])
+                start = cut
+            }
+            pieces.append(line[start...])
+            for (pieceIndex, piece) in pieces.enumerated() {
+                let pieceLength = piece.count
+                let separatorLength = (currentLength > 0 && pieceIndex == 0) ? 1 : 0
+                if currentLength > 0 && currentLength + separatorLength + pieceLength > targetLength {
+                    chunks.append(current)
+                    current = ""
+                    currentLength = 0
+                } else if separatorLength == 1 {
+                    current.append("\n")
+                    currentLength += 1
+                }
+                current.append(contentsOf: piece)
+                currentLength += pieceLength
+            }
+        }
+        if currentLength > 0 || chunks.isEmpty {
+            chunks.append(current)
+        }
+        return chunks
     }
 
     private func failedFocusCard(headline: String, detail: String) -> some View {

@@ -43,5 +43,7 @@
       </array>
     </dict>
   </array>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>TotalDrop connects directly to nearby devices on your local network so encrypted transfers stay fast and private.</string>
 </dict>
 </plist>
