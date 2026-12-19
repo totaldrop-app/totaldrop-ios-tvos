@@ -256,7 +256,9 @@ public final class BackgroundTransferLifecycle {
         #if os(iOS)
         guard shortBackgroundTaskID == .invalid else { return }
         let id = UIApplication.shared.beginBackgroundTask(withName: Self.taskIdentifier) { [weak self] in
-            Task { @MainActor in
+            // UIKit invokes beginBackgroundTask's expiration handler synchronously on the main
+            // thread and requires endBackgroundTask(_:) before this closure returns.
+            MainActor.assumeIsolated {
                 self?.invokeSystemExpiration()
             }
         }

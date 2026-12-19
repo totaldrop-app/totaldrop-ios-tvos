@@ -9,7 +9,7 @@ import UIKit
 
 /// Native iPhone SwiftUI Receive screen with full 35-language localization,
 /// BIP-39 word suggestions, camera & photo QR scanning, VoiceOver labels,
-/// Dynamic Type up to `.accessibility5`, and reduced-motion-aware Köşe mark.
+/// Dynamic Type up to `.accessibility5`, and reduced-motion-aware Beam Drop mark.
 public struct ReceiveView: View {
     @Bindable var model: IOSAppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -409,18 +409,6 @@ public struct ReceiveView: View {
                 Text(headline)
                     .font(.title3.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if filesFailed > 0 {
-                Text(
-                    model.formatMessage(
-                        "sendSomeFailed",
-                        args: ["count": .count(UInt64(filesFailed))]
-                    )
-                )
-                .font(.footnote)
-                .foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
             }
 
             if !message.isEmpty {

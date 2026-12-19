@@ -53,10 +53,10 @@ desktop/web browser running TotalDrop (`https://totaldrop.app`):
 | Permission / Capability | Purpose |
 |---|---|
 | **Camera (`NSCameraUsageDescription`)** | Used exclusively on demand when the user taps the QR scanner button on the Receive tab to read another device's transfer QR code. Never accessed at launch or in the background. |
-| **Local Network & Bonjour (`NSLocalNetworkUsageDescription`, `_totaldrop._udp`)** | Used to establish fast direct encrypted transfers when both devices are on the same Wi-Fi/LAN before falling back to the encrypted relay. |
+| **Local Network (`NSLocalNetworkUsageDescription`)** | Used to establish fast direct encrypted transfers when both devices are on the same Wi-Fi/LAN before falling back to the encrypted relay. |
 | **Background Processing (`UIBackgroundModes: processing`, `app.totaldrop.ios.transfer`)** | Used solely to let an active user-initiated file transfer finish cleanly or save a resumable checkpoint when the user briefly switches apps or locks the screen. |
 | **Local Notifications (`UNUserNotificationCenter`)** | Optional local completion/failure notification posted only when a transfer finishes while the app is backgrounded. Notification text never includes filenames or transfer codes. |
-| **Required Reason APIs (`PrivacyInfo.xcprivacy`)** | `UserDefaults` (`CA92.1` — user settings), `FileTimestamp` (`C617.1` — staged file metadata inside the app container), `DiskSpace` (`E174.1` — pre-receive free-space check). |
+| **Required Reason APIs (`PrivacyInfo.xcprivacy`)** | `UserDefaults` (`CA92.1` — user settings), `FileTimestamp` (`C617.1` — staged file metadata inside the app container), `DiskSpace` (`E174.1` — pre-receive free-space check), `SystemBootTime` (`35F9.1` — monotonic elapsed-time and transfer timeout measurement). |
 
 ---
 

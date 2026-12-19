@@ -12,15 +12,15 @@ Validates:
       * strictly numeric App Store `CFBundleShortVersionString` (`^\\d+(\\.\\d+){0,2}$`)
       * strictly numeric monotonic `CFBundleVersion`
       * `TotalDropDisplayVersion` SemVer label
-      * camera, local network, Bonjour `_totaldrop._udp`, background `processing`,
-        `app.totaldrop.ios.transfer`, and `totaldrop` URL scheme
+      * camera, local network (without unused Bonjour declarations), background
+        `processing`, `app.totaldrop.ios.transfer`, and `totaldrop` URL scheme
   - Embedded `Payload/TotalDropIOS.app/PlugIns/ShareExtension.appex/Info.plist`:
       * `CFBundleIdentifier == app.totaldrop.ios.share`
       * matching `CFBundleShortVersionString` and `CFBundleVersion`
       * `com.apple.share-services` and `ShareExtension.ShareViewController`
   - Mandatory `PrivacyInfo.xcprivacy` inside BOTH `TotalDropIOS.app` and
     `ShareExtension.appex` (`NSPrivacyTracking == False`, empty collected data,
-    required reasons `CA92.1`, `C617.1`, `E174.1`)
+    required reasons `CA92.1`, `C617.1`, `E174.1`, `35F9.1`)
   - Valid 64-bit / universal Mach-O magic on BOTH `TotalDropIOS` and `ShareExtension`
   - `--self-test` mode executing positive + negative verification suite on Linux/macOS CI
 """

@@ -1154,6 +1154,14 @@ public final class IOSAppModel {
 
     public func startSendText(_ text: String) {
         guard !phase.isBusy, !text.isEmpty else { return }
+        if text.utf8.contains(0) {
+            phase = .failed(
+                headline: l10n("errorOther"),
+                cause: nil,
+                technicalDetail: "outbound text contained embedded NUL byte"
+            )
+            return
+        }
         if let inspection = inspectSendText(text), inspection.tooLong {
             phase = .failed(
                 headline: inspection.tooLongMessage ?? l10n("errorOther"),
@@ -1258,6 +1266,13 @@ public final class IOSAppModel {
     }
 
     public func stopTransfer(expiredBySystem: Bool = false) {
+        if expiredBySystem && !phase.isBusy && activeSessionHandle == 0 {
+            bgLifecycle.cancelPendingRequests(
+                taskSucceeded: false,
+                completeActiveTask: false
+            )
+            return
+        }
         let wasSending = activeSessionIsSending
         let doneBytes = activeDoneBytes
         let totalBytes = activeTotalBytes
@@ -1445,7 +1460,10 @@ public final class IOSAppModel {
             } else {
                 resolvedHeadline = isText ? l10n("receiveTextDone") : l10n("receiveDone")
             }
-            let resolvedSummary = summaryLine.isEmpty ? formattedBytes : summaryLine
+            let fallbackSummary = filesFailed > 0
+                ? formatMessage("sendSomeFailed", args: ["count": .count(UInt64(filesFailed))])
+                : formattedBytes
+            let resolvedSummary = summaryLine.isEmpty ? fallbackSummary : summaryLine
             deliverBackgroundNotification(
                 .completed(
                     isSending: activeSessionIsSending,
@@ -1464,7 +1482,7 @@ public final class IOSAppModel {
                 textShortened: textShortened,
                 textHadHiddenControls: textHadHiddenControls,
                 filesFailed: filesFailed,
-                savedPaths: placedPaths.isEmpty ? placed : placedPaths
+                savedPaths: placedPaths
             )
             teardownActiveSession()
         case .declined(_, let headline):

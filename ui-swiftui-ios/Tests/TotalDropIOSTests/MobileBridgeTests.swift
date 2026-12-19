@@ -1224,10 +1224,13 @@ struct BackgroundTransferLifecycleTests {
         let model = IOSAppModel(
             bridge: MockSessionBridge(),
             registerBackgroundTasks: false,
-            backgroundLifecycle: lifecycle
+            backgroundLifecycle: lifecycle,
+            notificationService: RecordingNotificationService()
         )
         let replacement = MockBackgroundTask()
         lifecycle.handleTaskLaunch(replacement) { _ in }
+        model.startSendText("hello")
+        #expect(model.phase.isBusy)
 
         model.stopTransfer(expiredBySystem: true)
         #expect(replacement.recordedCompletions.isEmpty)
@@ -1239,7 +1242,7 @@ struct BackgroundTransferLifecycleTests {
     @Test("Launch handler closure runs safely on a background queue without MainActor trap")
     @MainActor
     func launchHandlerRunsOffMainQueue() async {
-        let model = IOSAppModel()
+        let model = IOSAppModel(notificationService: RecordingNotificationService())
         model.attachBackgroundExpirationHandler()
         let mockTask = MockBackgroundTask()
         let handler = BackgroundTransferLifecycle.makeLaunchHandler(for: model.bgLifecycle) { (task: MockBackgroundTask, onExpire: @escaping @Sendable () -> Void) in
@@ -1260,6 +1263,35 @@ struct BackgroundTransferLifecycleTests {
         }
 
         #expect(mockTask.recordedCompletions == [false])
+    }
+
+    @Test("Idle BGProcessingTask expiration does not write a checkpoint or flip phase to failed")
+    @MainActor
+    func idleExpirationDoesNotFlipPhaseOrWriteCheckpoint() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("td-idle-bg-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let lifecycle = BackgroundTransferLifecycle()
+        let recorder = RecordingNotificationService()
+        let model = IOSAppModel(
+            bridge: MockSessionBridge(),
+            registerBackgroundTasks: false,
+            backgroundLifecycle: lifecycle,
+            appGroupContainerURL: root,
+            notificationService: recorder
+        )
+        let idleTask = MockBackgroundTask()
+        lifecycle.handleTaskLaunch(idleTask) { _ in }
+
+        model.stopTransfer(expiredBySystem: true)
+        #expect(model.phase == .idle)
+        #expect(recorder.delivered.isEmpty)
+        let checkpointURL = root
+            .appendingPathComponent(BackgroundTransferLifecycle.checkpointDirectoryName, isDirectory: true)
+            .appendingPathComponent(BackgroundTransferLifecycle.checkpointFileName)
+        #expect(!fm.fileExists(atPath: checkpointURL.path))
     }
 }
 
@@ -1638,14 +1670,22 @@ struct IOSAppModelStateMachineTests {
         try JSONSerialization.data(withJSONObject: manifest)
             .write(to: root.appendingPathComponent("SharedInbox/manifest.json"))
 
-        let model = IOSAppModel(bridge: MockSessionBridge(), registerBackgroundTasks: false)
+        let model = IOSAppModel(
+            bridge: MockSessionBridge(),
+            registerBackgroundTasks: false,
+            notificationService: RecordingNotificationService()
+        )
         model.phase = .finished(
+            isSending: false,
+            isText: false,
+            headline: "Received and verified",
             message: "Done",
-            receivedText: nil,
-            fullReceivedText: nil,
+            rawText: nil,
+            sanitizedText: nil,
             textShortened: false,
+            textHadHiddenControls: false,
             filesFailed: 0,
-            placedFiles: []
+            savedPaths: []
         )
         model.bannerMessage = "Previous banner"
         model.selectedTab = .receive
@@ -1704,7 +1744,11 @@ struct IOSAppModelStateMachineTests {
     func deallocationDestroysActiveSession() async {
         let mock = MockSessionBridge()
         do {
-            let model = IOSAppModel(bridge: mock, registerBackgroundTasks: false)
+            let model = IOSAppModel(
+                bridge: mock,
+                registerBackgroundTasks: false,
+                notificationService: RecordingNotificationService()
+            )
             model.startSendText("hello")
             #expect(model.phase.isBusy)
             #expect(mock.destroyed.isEmpty)
@@ -1715,5 +1759,77 @@ struct IOSAppModelStateMachineTests {
             try? await Task.sleep(for: .milliseconds(5))
         }
         #expect(mock.destroyed == [100])
+    }
+
+    @Test("Bridge methods reject embedded NUL bytes before crossing C FFI")
+    @MainActor
+    func nulGuardsOnBridgeMethods() {
+        let bridge = LiveRustMobileBridge()
+        #expect(
+            bridge.buildCheckpointJSON(
+                direction: "send\0ing",
+                doneBytes: 1,
+                totalBytes: 2,
+                expiredBySystem: true,
+                preferredLanguages: ["en"],
+                numericLocale: "en_US"
+            ) == nil
+        )
+        #expect(
+            bridge.buildCheckpointJSON(
+                direction: "sending",
+                doneBytes: 1,
+                totalBytes: 2,
+                expiredBySystem: true,
+                preferredLanguages: ["en\0US"],
+                numericLocale: "en_US"
+            ) == nil
+        )
+        #expect(
+            bridge.buildCheckpointJSON(
+                direction: "sending",
+                doneBytes: 1,
+                totalBytes: 2,
+                expiredBySystem: true,
+                preferredLanguages: ["en"],
+                numericLocale: "en\0US"
+            ) == nil
+        )
+        #expect(bridge.validateServerURL("wss://example.com\0/ignored") == nil)
+        #expect(bridge.codeSuggestions(partialInput: "ab\0cd", maxResults: 4) == nil)
+        #expect(
+            bridge.formatMessage(
+                key: "send\0Done",
+                args: [:],
+                preferredLanguages: ["en"],
+                numericLocale: "en_US"
+            ) == nil
+        )
+        #expect(
+            bridge.formatMessage(
+                key: "sendDone",
+                args: [:],
+                preferredLanguages: ["en"],
+                numericLocale: "en\0US"
+            ) == nil
+        )
+        #expect(
+            bridge.inspectSendText(
+                "hello\0world",
+                preferredLanguages: ["en"],
+                numericLocale: "en_US"
+            ) == nil
+        )
+        let model = IOSAppModel(
+            bridge: MockSessionBridge(),
+            registerBackgroundTasks: false,
+            notificationService: RecordingNotificationService()
+        )
+        model.startSendText("hello\0world")
+        if case .failed = model.phase {
+            // Expected fail-closed behavior for embedded NUL text.
+        } else {
+            Issue.record("expected startSendText to fail closed on embedded NUL, got \(model.phase)")
+        }
     }
 }

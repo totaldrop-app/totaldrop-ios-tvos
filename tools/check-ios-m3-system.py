@@ -7,9 +7,9 @@
 Verifies:
   - `target-ios-arm64/PrivacyInfo.xcprivacy` is valid XML plist declaring
     `NSPrivacyTracking == False`, `NSPrivacyCollectedDataTypes == []`, and
-    required reason codes (`CA92.1`, `C617.1`, `E174.1`).
+    required reason codes (`CA92.1`, `C617.1`, `E174.1`, `35F9.1`).
   - `target-ios-arm64/Info.plist` declares `NSCameraUsageDescription`,
-    `NSLocalNetworkUsageDescription`, `NSBonjourServices` (`_totaldrop._udp`),
+    `NSLocalNetworkUsageDescription` (omitting unused `NSBonjourServices`),
     `UIBackgroundModes` (`processing`), `BGTaskSchedulerPermittedIdentifiers`
     (`app.totaldrop.ios.transfer`), and `totaldrop` URL scheme.
   - `target-ios-arm64/ShareExtension-Info.plist` and
@@ -179,7 +179,7 @@ def main() -> int:
     check_swift_wiring()
     print(
         "iOS M3 system-integration & PrivacyInfo.xcprivacy audit OK "
-        "(0 tracking/data collection, 3 required API reasons, 35-lang InfoPlist.xcstrings, no unused Bonjour, ShareExtension/BGTask wired)."
+        "(0 tracking/data collection, 4 required API reasons, 35-lang InfoPlist.xcstrings, no unused Bonjour, ShareExtension/BGTask wired)."
     )
     return 0
 

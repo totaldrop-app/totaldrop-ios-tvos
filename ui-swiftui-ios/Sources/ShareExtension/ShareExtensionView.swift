@@ -22,15 +22,22 @@ public struct ShareExtensionCopy: Equatable, Sendable {
         title: String = NSLocalizedString("desktopSendWith", comment: "Share extension title"),
         createCodeButton: String = NSLocalizedString("sendCreateCode", comment: "Create code button"),
         cancelButton: String = NSLocalizedString("cancel", comment: "Cancel button"),
-        skippedSingle: String = "One shared item could not be read and was left out.",
-        skippedMultipleFormat: String = "%d shared items could not be read and were left out.",
+        skippedSingle: String? = nil,
+        skippedMultipleFormat: String? = nil,
         loadingMessage: String = NSLocalizedString("sendPreparing", comment: "Preparing files")
     ) {
+        let localizedSkipped = Self.parseSkippedPlural(
+            NSLocalizedString("shareSkipped", comment: "Skipped shared items")
+        )
         self.title = title == "desktopSendWith" ? "Send with TotalDrop" : title
         self.createCodeButton = createCodeButton == "sendCreateCode" ? "Create code" : createCodeButton
         self.cancelButton = cancelButton == "cancel" ? "Cancel" : cancelButton
         self.skippedSingle = skippedSingle
+            ?? localizedSkipped?.single
+            ?? "One shared item could not be read and was left out."
         self.skippedMultipleFormat = skippedMultipleFormat
+            ?? localizedSkipped?.multipleFormat
+            ?? "%d shared items could not be read and were left out."
         self.loadingMessage = loadingMessage == "sendPreparing" ? "Preparing your files…" : loadingMessage
     }
 
@@ -39,6 +46,43 @@ public struct ShareExtensionCopy: Equatable, Sendable {
             return skippedSingle
         }
         return String(format: skippedMultipleFormat, count)
+    }
+
+    private static func parseSkippedPlural(_ raw: String) -> (single: String, multipleFormat: String)? {
+        guard raw != "shareSkipped", raw.contains("plural,") else {
+            return nil
+        }
+        let single = extractPluralBranch("=1", in: raw) ?? extractPluralBranch("one", in: raw)
+        let otherRaw = extractPluralBranch("other", in: raw)
+        guard let single, let otherRaw else {
+            return nil
+        }
+        let multipleFormat = otherRaw
+            .replacingOccurrences(of: "%", with: "%%")
+            .replacingOccurrences(of: "{count}", with: "%d")
+        return (single: single, multipleFormat: multipleFormat)
+    }
+
+    private static func extractPluralBranch(_ selector: String, in icu: String) -> String? {
+        let token = selector + "{"
+        guard let startRange = icu.range(of: token) else {
+            return nil
+        }
+        var cursor = startRange.upperBound
+        var depth = 1
+        while cursor < icu.endIndex {
+            let ch = icu[cursor]
+            if ch == "{" {
+                depth += 1
+            } else if ch == "}" {
+                depth -= 1
+                if depth == 0 {
+                    return String(icu[startRange.upperBound..<cursor])
+                }
+            }
+            cursor = icu.index(after: cursor)
+        }
+        return nil
     }
 }
 

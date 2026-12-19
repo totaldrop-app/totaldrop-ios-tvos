@@ -58,7 +58,7 @@ FORBIDDEN_SWIFT_CRYPTO_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 PROD_HOSTS_RE = re.compile(
-    r"(?:wss?|https?)://(?:rendezvous\.|relay\.)?totaldrop\.app\b",
+    r"(?:wss?|https?)://(?:rendezvous\.|relay\.)?totaldrop\.app\b|\bstun\.cloudflare\.com\b",
     re.IGNORECASE,
 )
 NETWORK_CALL_RE = re.compile(
@@ -127,6 +127,9 @@ def check_no_live_prod_probing() -> None:
     scan_paths.extend(sorted((REPO_ROOT / "tools").glob("*")))
     scan_paths.extend(sorted((REPO_ROOT / "crates").glob("*/tests/*.rs")))
     scan_paths.extend(sorted((REPO_ROOT / "ui-swiftui-ios" / "Tests").rglob("*.swift")))
+    tvos_tests = REPO_ROOT / "ui-swiftui-tvos" / "Tests"
+    if tvos_tests.is_dir():
+        scan_paths.extend(sorted(tvos_tests.rglob("*.swift")))
 
     for path in scan_paths:
         if not path.is_file() or path.name == Path(__file__).name:
@@ -138,15 +141,31 @@ def check_no_live_prod_probing() -> None:
                 "file contains both a live production host URL and a network call"
             )
 
+    # Also audit inline `#[cfg(test)]` modules inside `crates/*/src/**/*.rs`
+    # without flagging production default host constants outside tests.
+    for rs_path in sorted((REPO_ROOT / "crates").glob("*/src/**/*.rs")):
+        if not rs_path.is_file():
+            continue
+        text = rs_path.read_text(encoding="utf-8", errors="replace")
+        cfg_test = re.search(r"#\[cfg\(test\)\]", text)
+        if cfg_test is None:
+            continue
+        test_slice = text[cfg_test.start() :]
+        if PROD_HOSTS_RE.search(test_slice) and NETWORK_CALL_RE.search(test_slice):
+            fail(
+                f"{rs_path.relative_to(REPO_ROOT)}: "
+                "#[cfg(test)] block contains both a live production host URL and a network call"
+            )
+
     # Explicitly verify opaque-box loopback E2E suite binds only loopback 127.0.0.1 and
-    # never dials production rendezvous/relay servers.
+    # never dials production rendezvous/relay/STUN servers.
     e2e = REPO_ROOT / "crates" / "totaldrop-apple-mobile-ffi" / "tests" / "e2e_loopback.rs"
     if not e2e.is_file():
         fail("missing crates/totaldrop-apple-mobile-ffi/tests/e2e_loopback.rs")
     e2e_text = e2e.read_text(encoding="utf-8")
     if 'TcpListener::bind("127.0.0.1:0")' not in e2e_text:
         fail("e2e_loopback.rs must bind strictly to 127.0.0.1:0 loopback")
-    for forbidden in ("rendezvous.totaldrop.app", "relay.totaldrop.app"):
+    for forbidden in ("rendezvous.totaldrop.app", "relay.totaldrop.app", "stun.cloudflare.com"):
         if forbidden in e2e_text:
             fail(f"e2e_loopback.rs must never reference live production server {forbidden}")
 

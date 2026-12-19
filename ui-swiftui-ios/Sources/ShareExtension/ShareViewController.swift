@@ -122,6 +122,10 @@ public final class ShareViewController: UIViewController {
                 }
             }
 
+            if Task.isCancelled {
+                return
+            }
+
             let staged: ShareStagingResult
             if !collectedURLs.isEmpty {
                 staged = ShareExtensionManifestStaging.stageFiles(
@@ -134,7 +138,15 @@ public final class ShareViewController: UIViewController {
                     containerRoot: containerRoot
                 )
             } else {
-                staged = ShareStagingResult(names: [], skipped: failedLoads, totalBytes: 0, manifestURL: nil)
+                staged = ShareStagingResult(names: [], skipped: 0, totalBytes: 0, manifestURL: nil)
+            }
+
+            if Task.isCancelled {
+                ShareExtensionManifestStaging.cleanupBatch(
+                    batchID: staged.batchID,
+                    containerRoot: containerRoot
+                )
+                return
             }
 
             self.currentBatchID = staged.batchID
@@ -146,10 +158,17 @@ public final class ShareViewController: UIViewController {
     }
 
     private func confirmHandoff() {
-        if let url = URL(string: ShareExtensionManifestStaging.handoffURLString) {
-            extensionContext?.open(url, completionHandler: nil)
+        guard let url = URL(string: ShareExtensionManifestStaging.handoffURLString),
+              let context = extensionContext
+        else {
+            extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+            return
         }
-        extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+        context.open(url) { [weak self] _ in
+            Task { @MainActor in
+                self?.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+            }
+        }
     }
 
     private func cancelShare() {

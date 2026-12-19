@@ -778,6 +778,12 @@ public struct LiveRustMobileBridge: MobileBridgeProtocol, Sendable {
         preferredLanguages: [String],
         numericLocale: String?
     ) -> String? {
+        guard !containsNUL(direction),
+              !preferredLanguages.contains(where: containsNUL),
+              !containsOptionalNUL(numericLocale)
+        else {
+            return nil
+        }
         let langsJSON = encodeJSONString(preferredLanguages) ?? "[\"en\"]"
         return direction.withCString { dirPtr in
             langsJSON.withCString { langsPtr in
@@ -832,6 +838,7 @@ public struct LiveRustMobileBridge: MobileBridgeProtocol, Sendable {
     }
 
     public func validateServerURL(_ rawURL: String) -> RustMobileServerURLValidation? {
+        guard !containsNUL(rawURL) else { return nil }
         let raw = rawURL.withCString { ptr in
             takeRustString(totaldrop_mobile_validate_server_url_json(ptr))
         }
@@ -842,6 +849,7 @@ public struct LiveRustMobileBridge: MobileBridgeProtocol, Sendable {
         partialInput: String,
         maxResults: UInt32
     ) -> RustMobileCodeSuggestions? {
+        guard !containsNUL(partialInput) else { return nil }
         let raw = partialInput.withCString { ptr in
             takeRustString(totaldrop_mobile_code_suggestions_json(ptr, maxResults))
         }
@@ -854,6 +862,12 @@ public struct LiveRustMobileBridge: MobileBridgeProtocol, Sendable {
         preferredLanguages: [String],
         numericLocale: String?
     ) -> RustMobileFormattedMessage? {
+        guard !containsNUL(key),
+              !preferredLanguages.contains(where: containsNUL),
+              !containsOptionalNUL(numericLocale)
+        else {
+            return nil
+        }
         let argsJSON: String? = args.isEmpty ? nil : encodeJSONString(args)
         let langsJSON = encodeJSONString(preferredLanguages) ?? "[\"en\"]"
         let raw = key.withCString { keyPtr in
@@ -875,6 +889,12 @@ public struct LiveRustMobileBridge: MobileBridgeProtocol, Sendable {
         preferredLanguages: [String],
         numericLocale: String?
     ) -> RustMobileSendTextInspection? {
+        guard !containsNUL(rawText),
+              !preferredLanguages.contains(where: containsNUL),
+              !containsOptionalNUL(numericLocale)
+        else {
+            return nil
+        }
         let langsJSON = encodeJSONString(preferredLanguages) ?? "[\"en\"]"
         let raw = rawText.withCString { textPtr in
             langsJSON.withCString { langsPtr in

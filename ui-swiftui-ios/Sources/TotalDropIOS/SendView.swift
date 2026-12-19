@@ -26,7 +26,9 @@ public struct StagedPhotoMedia: Transferable, Sendable {
                 .appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: stagedDir, withIntermediateDirectories: true)
             let rawName = received.file.lastPathComponent
-            let safeName = rawName.isEmpty ? "media.bin" : rawName
+            let safeName = IOSAppModel.isSafeSingleFilename(rawName)
+                ? rawName.precomposedStringWithCanonicalMapping
+                : "media.bin"
             let destURL = stagedDir.appendingPathComponent(safeName)
             if FileManager.default.fileExists(atPath: destURL.path) {
                 try FileManager.default.removeItem(at: destURL)
@@ -39,7 +41,7 @@ public struct StagedPhotoMedia: Transferable, Sendable {
 
 /// Native iPhone SwiftUI Send screen with full 35-language localization,
 /// VoiceOver hints, Dynamic Type up to `.accessibility5`, file/photo/text sending,
-/// and reduced-motion-aware Köşe mark animation.
+/// and reduced-motion-aware Beam Drop mark animation.
 public struct SendView: View {
     @Bindable var model: IOSAppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -321,7 +323,7 @@ public struct SendView: View {
                     .frame(maxWidth: .infinity, minHeight: minTapHeight)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(model.sendTextInput.isEmpty || isTooLong)
+            .disabled(model.sendTextInput.isEmpty || isTooLong || model.sendTextInput.utf8.contains(0))
         }
     }
 
@@ -517,17 +519,6 @@ public struct SendView: View {
                 Text(headline)
                     .font(.title3.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            if filesFailed > 0 {
-                Text(
-                    model.formatMessage(
-                        "sendSomeFailed",
-                        args: ["count": .count(UInt64(filesFailed))]
-                    )
-                )
-                .font(.footnote)
-                .foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
             }
             Text(message)
                 .fixedSize(horizontal: false, vertical: true)
