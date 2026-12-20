@@ -158,12 +158,44 @@ public enum ShareExtensionManifestStaging {
         return true
     }
 
+    /// Returns `share-*` directory names referenced by `manifest.json` so stale
+    /// cleanup never deletes files belonging to a retained pending manifest.
+    static func referencedShareDirectories(in inbox: URL) -> Set<String> {
+        let manifestURL = inbox.appendingPathComponent("manifest.json", isDirectory: false)
+        guard let data = try? Data(contentsOf: manifestURL),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entries = object["entries"] as? [[String: Any]]
+        else {
+            return []
+        }
+        let inboxPrefix = inbox.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        var kept = Set<String>()
+        for entry in entries {
+            guard let rawPath = entry["stagedPath"] as? String else { continue }
+            let path = URL(fileURLWithPath: rawPath).resolvingSymlinksInPath().standardizedFileURL.path
+            guard path.hasPrefix(inboxPrefix),
+                  let firstComponent = path.dropFirst(inboxPrefix.count).split(separator: "/", maxSplits: 1).first,
+                  firstComponent.hasPrefix(shareDirectoryPrefix)
+            else {
+                continue
+            }
+            kept.insert(String(firstComponent))
+        }
+        return kept
+    }
+
     /// Removes `share-*` directories left by earlier shares whose manifest was
-    /// overwritten before the app ingested it. Recent directories are kept so a
-    /// concurrent app-side ingestion is never disturbed.
-    static func removeStaleShareDirectories(in inbox: URL, now: Date = Date(), fileManager fm: FileManager = .default) {
+    /// overwritten before the app ingested it. Recent directories and any
+    /// directories referenced by the retained `manifest.json` are kept so a
+    /// pending or concurrent app-side ingestion is never disturbed.
+    static func removeStaleShareDirectories(
+        in inbox: URL,
+        keeping retainedDirectories: Set<String> = [],
+        now: Date = Date(),
+        fileManager fm: FileManager = .default
+    ) {
         guard let names = try? fm.contentsOfDirectory(atPath: inbox.path) else { return }
-        for name in names where name.hasPrefix(shareDirectoryPrefix) {
+        for name in names where name.hasPrefix(shareDirectoryPrefix) && !retainedDirectories.contains(name) {
             let dir = inbox.appendingPathComponent(name, isDirectory: true)
             guard let attrs = try? fm.attributesOfItem(atPath: dir.path),
                   (attrs[.type] as? FileAttributeType) == .typeDirectory,
@@ -180,7 +212,6 @@ public enum ShareExtensionManifestStaging {
         let fm = FileManager.default
         let inbox = containerRoot.appendingPathComponent("SharedInbox", isDirectory: true)
         try? fm.createDirectory(at: inbox, withIntermediateDirectories: true)
-        removeStaleShareDirectories(in: inbox, fileManager: fm)
 
         // Each share stages into its own unique directory so a second share can never
         // overwrite bytes the app has not consumed yet from the first one.
@@ -240,7 +271,16 @@ public enum ShareExtensionManifestStaging {
         ]
         if let data = try? JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]) {
             let manifestURL = inbox.appendingPathComponent("manifest.json")
-            try? data.write(to: manifestURL, options: [.atomic])
+            do {
+                try data.write(to: manifestURL, options: [.atomic])
+                var kept = referencedShareDirectories(in: inbox)
+                kept.insert(shareDir.lastPathComponent)
+                removeStaleShareDirectories(in: inbox, keeping: kept, fileManager: fm)
+            } catch {
+                try? fm.removeItem(at: shareDir)
+            }
+        } else {
+            try? fm.removeItem(at: shareDir)
         }
         return (acceptedNames, skipped)
     }

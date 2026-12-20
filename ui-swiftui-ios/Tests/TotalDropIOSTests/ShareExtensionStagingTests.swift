@@ -86,12 +86,22 @@ struct ShareExtensionStagingTests {
         defer { try? fm.removeItem(at: root) }
 
         let bad = sources.appendingPathComponent("CON.txt")
+        let good = sources.appendingPathComponent("keep.txt")
         try Data("x".utf8).write(to: bad)
+        try Data("keep".utf8).write(to: good)
+
+        let prior = ShareExtensionManifestStaging.stageSecurityScopedURLs([good], containerRoot: container)
+        #expect(prior.names == ["keep.txt"])
         let inbox = container.appendingPathComponent("SharedInbox", isDirectory: true)
-        try fm.createDirectory(at: inbox, withIntermediateDirectories: true)
         let manifestURL = inbox.appendingPathComponent("manifest.json")
-        let priorManifest = Data("{\"entries\":[{\"safeName\":\"keep.txt\"}]}".utf8)
-        try priorManifest.write(to: manifestURL)
+        let priorManifest = try Data(contentsOf: manifestURL)
+        let priorDirs = try fm.contentsOfDirectory(atPath: inbox.path)
+            .filter { $0.hasPrefix(ShareExtensionManifestStaging.shareDirectoryPrefix) }
+        #expect(priorDirs.count == 1)
+        let priorDir = inbox.appendingPathComponent(priorDirs[0], isDirectory: true)
+        let priorFile = priorDir.appendingPathComponent("0/keep.txt")
+        let expiredDate = Date(timeIntervalSinceNow: -3600)
+        try fm.setAttributes([.modificationDate: expiredDate], ofItemAtPath: priorDir.path)
 
         let result = ShareExtensionManifestStaging.stageSecurityScopedURLs([bad], containerRoot: container)
         #expect(result.names.isEmpty)
@@ -99,7 +109,8 @@ struct ShareExtensionStagingTests {
 
         let shareDirs = try fm.contentsOfDirectory(atPath: inbox.path)
             .filter { $0.hasPrefix(ShareExtensionManifestStaging.shareDirectoryPrefix) }
-        #expect(shareDirs.isEmpty)
+        #expect(shareDirs == priorDirs)
+        #expect(fm.fileExists(atPath: priorFile.path))
         #expect(try Data(contentsOf: manifestURL) == priorManifest)
     }
 }
