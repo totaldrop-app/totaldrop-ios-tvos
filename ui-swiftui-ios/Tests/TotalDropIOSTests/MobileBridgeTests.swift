@@ -723,6 +723,7 @@ struct MobileBridgeTests {
             notificationService: recorder
         )
         model.isAppInForeground = false
+        model.phase = .transferring(isSending: false, percent: 50, percentText: "50%", summaryText: "", words: [])
         model.stopTransfer(expiredBySystem: true)
 
         #expect(recorder.delivered.count == 1)
@@ -892,6 +893,7 @@ struct MobileBridgeTests {
             registerBackgroundTasks: false,
             appGroupContainerURL: groupDir
         )
+        model.phase = .transferring(isSending: true, percent: 10, percentText: "10%", summaryText: "", words: [])
         model.stopTransfer(expiredBySystem: true)
         let checkpointPath = groupDir.appendingPathComponent("Checkpoints/checkpoint.json")
         #expect(fm.fileExists(atPath: checkpointPath.path))
@@ -1164,6 +1166,7 @@ struct BackgroundTransferLifecycleTests {
             capturedExpiration = onExpire
         }
         #expect(capturedExpiration != nil)
+        model.phase = .transferring(isSending: true, percent: 25, percentText: "25%", summaryText: "", words: [])
         capturedExpiration?()
 
         for _ in 0..<50 {
