@@ -129,20 +129,39 @@ public final class BackgroundTransferLifecycle {
         self.activeStopCallback = onSystemExpiration
     }
 
+    nonisolated static func makeLaunchHandler<T: BackgroundTaskCompletable>(
+        for lifecycle: BackgroundTransferLifecycle,
+        installExpiration: @escaping @Sendable (T, @escaping @Sendable () -> Void) -> Void
+    ) -> @Sendable (T) -> Void {
+        { @Sendable task in
+            lifecycle.handleTaskLaunch(task) { onExpire in
+                installExpiration(task, onExpire)
+            }
+        }
+    }
+
+    #if os(iOS)
+    nonisolated static func makeBGTaskLaunchHandler(
+        for lifecycle: BackgroundTransferLifecycle
+    ) -> @Sendable (BGTask) -> Void {
+        { @Sendable task in
+            lifecycle.handleTaskLaunch(task) { onExpire in
+                task.expirationHandler = onExpire
+            }
+        }
+    }
+    #endif
+
     public func register(onSystemExpiration: @escaping @MainActor () -> Void) {
         setSystemExpirationHandler(onSystemExpiration)
         #if os(iOS)
         guard !Self.registered else { return }
         Self.registered = true
-        let lifecycle = self
         BGTaskScheduler.shared.register(
             forTaskWithIdentifier: Self.taskIdentifier,
-            using: nil
-        ) { task in
-            lifecycle.handleTaskLaunch(task) { onExpire in
-                task.expirationHandler = onExpire
-            }
-        }
+            using: nil,
+            launchHandler: Self.makeBGTaskLaunchHandler(for: self)
+        )
         #endif
     }
 
