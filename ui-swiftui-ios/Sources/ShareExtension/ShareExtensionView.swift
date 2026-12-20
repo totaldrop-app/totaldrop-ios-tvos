@@ -230,6 +230,7 @@ public enum ShareExtensionManifestStaging {
 
         if entries.isEmpty {
             try? fm.removeItem(at: shareDir)
+            return (acceptedNames, skipped)
         }
 
         let manifest: [String: Any] = [

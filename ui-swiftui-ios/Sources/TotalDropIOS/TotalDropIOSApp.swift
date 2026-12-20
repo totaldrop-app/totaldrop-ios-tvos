@@ -241,20 +241,39 @@ public final class BackgroundTransferLifecycle {
         currentHandler = onSystemExpiration
     }
 
+    nonisolated static func makeLaunchHandler<T: BackgroundTaskCompletable>(
+        for lifecycle: BackgroundTransferLifecycle,
+        installExpiration: @escaping @Sendable (T, @escaping @Sendable () -> Void) -> Void
+    ) -> @Sendable (T) -> Void {
+        { @Sendable task in
+            lifecycle.handleTaskLaunch(task) { onExpire in
+                installExpiration(task, onExpire)
+            }
+        }
+    }
+
+    #if os(iOS)
+    nonisolated static func makeBGTaskLaunchHandler(
+        for lifecycle: BackgroundTransferLifecycle
+    ) -> @Sendable (BGTask) -> Void {
+        { @Sendable task in
+            lifecycle.handleTaskLaunch(task) { onExpire in
+                task.expirationHandler = onExpire
+            }
+        }
+    }
+    #endif
+
     public func register(onSystemExpiration: @escaping @MainActor () -> Void) {
         currentHandler = onSystemExpiration
         #if os(iOS)
         guard !Self.registered else { return }
         Self.registered = true
-        let lifecycle = self
         BGTaskScheduler.shared.register(
             forTaskWithIdentifier: Self.taskIdentifier,
-            using: nil
-        ) { task in
-            lifecycle.handleTaskLaunch(task) { onExpire in
-                task.expirationHandler = onExpire
-            }
-        }
+            using: nil,
+            launchHandler: Self.makeBGTaskLaunchHandler(for: self)
+        )
         #endif
     }
 
@@ -866,7 +885,9 @@ public final class IOSAppModel {
             isDirectory: true
         )
         var claimedURLs: [URL] = []
+        var movedPairs: [(source: URL, dest: URL)] = []
         claimedURLs.reserveCapacity(validatedURLs.count)
+        movedPairs.reserveCapacity(validatedURLs.count)
         do {
             try fm.createDirectory(at: ingestDir, withIntermediateDirectories: false)
             for (index, source) in validatedURLs.enumerated() {
@@ -875,16 +896,32 @@ public final class IOSAppModel {
                 let dest = slot.appendingPathComponent(source.lastPathComponent, isDirectory: false)
                 try fm.moveItem(at: source, to: dest)
                 claimedURLs.append(dest)
-                Self.removeEmptyStagingDirectories(
-                    startingAt: source.deletingLastPathComponent(),
-                    within: inbox,
-                    fileManager: fm
-                )
+                movedPairs.append((source: source, dest: dest))
             }
         } catch {
-            try? fm.removeItem(at: ingestDir)
+            var allRestored = true
+            for pair in movedPairs.reversed() {
+                do {
+                    try fm.moveItem(at: pair.dest, to: pair.source)
+                } catch {
+                    allRestored = false
+                }
+            }
+            if allRestored {
+                try? fm.removeItem(at: ingestDir)
+                if !fm.fileExists(atPath: manifestURL.path) {
+                    try? fm.moveItem(at: claimedURL, to: manifestURL)
+                }
+            }
             bannerMessage = l10n("errorOther", fallback: "The shared items could not be verified and were ignored.")
             return
+        }
+        for pair in movedPairs {
+            Self.removeEmptyStagingDirectories(
+                startingAt: pair.source.deletingLastPathComponent(),
+                within: inbox,
+                fileManager: fm
+            )
         }
         clearSelectedURLs()
         Self.removeStaleIngestedDirectories(in: inbox, keeping: ingestDir, fileManager: fm)

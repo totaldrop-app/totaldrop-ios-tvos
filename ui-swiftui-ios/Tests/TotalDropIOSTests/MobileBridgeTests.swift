@@ -468,6 +468,32 @@ struct BackgroundTransferLifecycleTests {
         lifecycle.finishActiveTask(success: true)
         #expect(replacement.recordedCompletions == [true])
     }
+
+    @Test("Launch handler closure runs safely on a background queue without MainActor trap")
+    @MainActor
+    func launchHandlerRunsOffMainQueue() async {
+        let model = IOSAppModel()
+        model.attachBackgroundExpirationHandler()
+        let mockTask = MockBackgroundTask()
+        let handler = BackgroundTransferLifecycle.makeLaunchHandler(for: model.bgLifecycle) { (task: MockBackgroundTask, onExpire: @escaping @Sendable () -> Void) in
+            onExpire()
+            _ = task
+        }
+
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                handler(mockTask)
+                continuation.resume()
+            }
+        }
+
+        for _ in 0..<50 {
+            if !mockTask.recordedCompletions.isEmpty { break }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+
+        #expect(mockTask.recordedCompletions == [false])
+    }
 }
 
 private final class MockSessionBridge: MobileBridgeProtocol, @unchecked Sendable {

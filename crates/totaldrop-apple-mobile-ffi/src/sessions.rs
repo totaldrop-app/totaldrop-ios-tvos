@@ -170,6 +170,47 @@ impl MobileSessionEvent {
             technical_detail,
         }
     }
+    fn task_panicked_failed(headline: String) -> Self {
+        Self::Failed {
+            headline,
+            cause: None,
+            technical_detail: "internal transfer task panicked".to_owned(),
+        }
+    }
+}
+
+struct AbortOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+fn spawn_monitored_session<F>(
+    rt: &tokio::runtime::Runtime,
+    entry: &Arc<SessionEntry>,
+    error_other_headline: String,
+    fut: F,
+) where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let inner = rt.spawn(fut);
+    let inner_abort = inner.abort_handle();
+    let abort_guard = AbortOnDrop(inner_abort.clone());
+    let watch_entry = Arc::clone(entry);
+    let monitor = rt.spawn(async move {
+        let _abort_guard = abort_guard;
+        if let Err(join_err) = inner.await
+            && join_err.is_panic()
+        {
+            watch_entry.clear_pending_decision();
+            watch_entry.push_event(MobileSessionEvent::task_panicked_failed(
+                error_other_headline,
+            ));
+        }
+    });
+    *lock_unpoisoned(&entry.task) = Some((monitor, inner_abort));
 }
 
 struct SessionContext {
@@ -193,7 +234,7 @@ struct SessionEntry {
     stop: MobileStopToken,
     events: Mutex<VecDeque<MobileSessionEvent>>,
     decision_state: Mutex<DecisionState>,
-    task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    task: Mutex<Option<(tokio::task::JoinHandle<()>, tokio::task::AbortHandle)>>,
 }
 
 impl SessionEntry {
@@ -332,7 +373,8 @@ pub(crate) fn start_send_files(
     let task_entry = Arc::clone(&entry);
     let task_ctx = Arc::clone(&ctx);
 
-    let join = rt.spawn(async move {
+    let error_other_headline = ctx.l10n.text("errorOther");
+    spawn_monitored_session(rt, &entry, error_other_headline, async move {
         let prepared = match prepare_mobile_send(&config, paths, &task_entry.stop).await {
             Ok(p) => p,
             Err(err) => {
@@ -349,7 +391,6 @@ pub(crate) fn start_send_files(
 
     // Store the task before publishing the handle so a concurrent `destroy` on the
     // freshly returned handle always finds (and aborts) the JoinHandle.
-    *lock_unpoisoned(&entry.task) = Some(join);
     register_session(entry)
 }
 
@@ -367,7 +408,8 @@ pub(crate) fn start_send_text(
     let task_entry = Arc::clone(&entry);
     let task_ctx = Arc::clone(&ctx);
 
-    let join = rt.spawn(async move {
+    let error_other_headline = ctx.l10n.text("errorOther");
+    spawn_monitored_session(rt, &entry, error_other_headline, async move {
         if task_entry.stop.is_cancelled() {
             task_entry.push_event(MobileSessionEvent::from_core_error(
                 &CoreError::Stopped,
@@ -398,7 +440,6 @@ pub(crate) fn start_send_text(
 
     // Store the task before publishing the handle so a concurrent `destroy` on the
     // freshly returned handle always finds (and aborts) the JoinHandle.
-    *lock_unpoisoned(&entry.task) = Some(join);
     register_session(entry)
 }
 
@@ -468,7 +509,8 @@ pub(crate) fn start_receive(
     let task_entry = Arc::clone(&entry);
     let task_ctx = Arc::clone(&ctx);
 
-    let join = rt.spawn(async move {
+    let error_other_headline = ctx.l10n.text("errorOther");
+    spawn_monitored_session(rt, &entry, error_other_headline, async move {
         let offer = match connect_mobile_receive(&config, &code_or_link, &task_entry.stop).await {
             Ok(o) => o,
             Err(err) => {
@@ -681,7 +723,6 @@ pub(crate) fn start_receive(
 
     // Store the task before publishing the handle so a concurrent `destroy` on the
     // freshly returned handle always finds (and aborts) the JoinHandle.
-    *lock_unpoisoned(&entry.task) = Some(join);
     register_session(entry)
 }
 
@@ -776,23 +817,55 @@ pub(crate) fn destroy_session(handle: u64) -> i32 {
     if !already_declined {
         entry.stop.cancel();
     }
-    let join = lock_unpoisoned(&entry.task).take();
-    if let Some(mut join) = join {
+    let task = lock_unpoisoned(&entry.task).take();
+    if let Some((mut monitor, inner_abort)) = task {
         if let Some(rt) = runtime() {
             let grace_entry = Arc::clone(&entry);
             rt.spawn(async move {
-                if tokio::time::timeout(DESTROY_GRACE_PERIOD, &mut join)
+                if tokio::time::timeout(DESTROY_GRACE_PERIOD, &mut monitor)
                     .await
                     .is_err()
                 {
                     grace_entry.stop.cancel();
-                    join.abort();
+                    inner_abort.abort();
+                    monitor.abort();
                 }
             });
         } else {
             entry.stop.cancel();
-            join.abort();
+            inner_abort.abort();
+            monitor.abort();
         }
     }
     FFI_OK
+}
+
+#[cfg(test)]
+#[allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn monitored_session_panic_emits_failed_event_and_clears_pending_offer() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let entry = SessionEntry::new();
+        let (tx, _rx) = oneshot::channel();
+        lock_unpoisoned(&entry.decision_state).pending =
+            Some(PendingDecision { tx, is_text: false });
+
+        spawn_monitored_session(&rt, &entry, "Something went wrong".to_owned(), async {
+            panic!("simulated worker panic");
+        });
+
+        let (monitor, _) = lock_unpoisoned(&entry.task).take().unwrap();
+        rt.block_on(monitor).unwrap();
+
+        assert!(lock_unpoisoned(&entry.decision_state).pending.is_none());
+        let ndjson = entry.drain_ndjson();
+        assert!(ndjson.contains("\"event\":\"failed\""), "got: {ndjson}");
+        assert!(ndjson.contains("Something went wrong"), "got: {ndjson}");
+    }
 }

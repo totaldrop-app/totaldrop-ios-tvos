@@ -87,13 +87,19 @@ struct ShareExtensionStagingTests {
 
         let bad = sources.appendingPathComponent("CON.txt")
         try Data("x".utf8).write(to: bad)
+        let inbox = container.appendingPathComponent("SharedInbox", isDirectory: true)
+        try fm.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let manifestURL = inbox.appendingPathComponent("manifest.json")
+        let priorManifest = Data("{\"entries\":[{\"safeName\":\"keep.txt\"}]}".utf8)
+        try priorManifest.write(to: manifestURL)
+
         let result = ShareExtensionManifestStaging.stageSecurityScopedURLs([bad], containerRoot: container)
         #expect(result.names.isEmpty)
         #expect(result.skipped == 1)
 
-        let inbox = container.appendingPathComponent("SharedInbox", isDirectory: true)
         let shareDirs = try fm.contentsOfDirectory(atPath: inbox.path)
             .filter { $0.hasPrefix(ShareExtensionManifestStaging.shareDirectoryPrefix) }
         #expect(shareDirs.isEmpty)
+        #expect(try Data(contentsOf: manifestURL) == priorManifest)
     }
 }
