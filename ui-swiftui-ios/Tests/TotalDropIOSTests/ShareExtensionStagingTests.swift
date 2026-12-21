@@ -113,4 +113,58 @@ struct ShareExtensionStagingTests {
         #expect(fm.fileExists(atPath: priorFile.path))
         #expect(try Data(contentsOf: manifestURL) == priorManifest)
     }
+
+    @Test("Skipped plural banner replaces {count} in singular and multi-placeholder branches")
+    func skippedBannerReplacesCountPlaceholders() {
+        let frenchICU = "{count, plural, one{{count} élément partagé n'a pas pu être lu et a été ignoré.} other{{count} éléments partagés n'ont pas pu être lus ({count} ignorés).}}"
+        let copy = ShareExtensionCopy(rawSkippedICU: frenchICU)
+        #expect(copy.skippedBanner(for: 1) == "1 élément partagé n'a pas pu être lu et a été ignoré.")
+        #expect(!copy.skippedBanner(for: 1).contains("{count}"))
+        #expect(copy.skippedBanner(for: 3) == "3 éléments partagés n'ont pas pu être lus (3 ignorés).")
+
+        let explicit = ShareExtensionCopy(skippedSingle: "{count} item left out.")
+        #expect(explicit.skippedBanner(for: 1) == "1 item left out.")
+    }
+
+    @Test("cleanupBatch preserves an unread manifest when batchID is nil or targets another batch")
+    @MainActor
+    func cleanupBatchPreservesUnreadManifest() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("td-cleanup-\(UUID().uuidString)", isDirectory: true)
+        let sources = root.appendingPathComponent("sources", isDirectory: true)
+        let container = root.appendingPathComponent("container", isDirectory: true)
+        try fm.createDirectory(at: sources, withIntermediateDirectories: true)
+        try fm.createDirectory(at: container, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let firstFile = sources.appendingPathComponent("first.txt")
+        let secondFile = sources.appendingPathComponent("second.txt")
+        try Data("first".utf8).write(to: firstFile)
+        try Data("second".utf8).write(to: secondFile)
+
+        let first = ShareExtensionManifestStaging.stageFiles([firstFile], containerRoot: container)
+        let firstBatch = try #require(first.batchID)
+        let inbox = container.appendingPathComponent("SharedInbox", isDirectory: true)
+        let manifestURL = inbox.appendingPathComponent("manifest.json")
+        let firstManifest = try Data(contentsOf: manifestURL)
+
+        // Cancelling before staging (batchID == nil) must keep the earlier unread share.
+        ShareExtensionManifestStaging.cleanupBatch(batchID: nil, containerRoot: container)
+        #expect(try Data(contentsOf: manifestURL) == firstManifest)
+        #expect(fm.fileExists(atPath: inbox.appendingPathComponent(firstBatch).path))
+
+        // Cancelling a different batch removes only that batch directory and preserves the manifest.
+        let second = ShareExtensionManifestStaging.stageFiles([secondFile], containerRoot: container)
+        let secondBatch = try #require(second.batchID)
+        let secondManifest = try Data(contentsOf: manifestURL)
+        ShareExtensionManifestStaging.cleanupBatch(batchID: firstBatch, containerRoot: container)
+        #expect(!fm.fileExists(atPath: inbox.appendingPathComponent(firstBatch).path))
+        #expect(try Data(contentsOf: manifestURL) == secondManifest)
+        #expect(fm.fileExists(atPath: inbox.appendingPathComponent(secondBatch).path))
+
+        // Cancelling the batch referenced by manifest.json removes both the directory and manifest.
+        ShareExtensionManifestStaging.cleanupBatch(batchID: secondBatch, containerRoot: container)
+        #expect(!fm.fileExists(atPath: inbox.appendingPathComponent(secondBatch).path))
+        #expect(!fm.fileExists(atPath: manifestURL.path))
+    }
 }

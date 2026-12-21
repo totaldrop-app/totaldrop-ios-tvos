@@ -18,16 +18,19 @@ public struct ShareExtensionCopy: Equatable, Sendable {
     public let skippedMultipleFormat: String
     public let loadingMessage: String
 
+    private let skippedMultipleTemplate: String?
+
     public init(
         title: String = NSLocalizedString("desktopSendWith", comment: "Share extension title"),
         createCodeButton: String = NSLocalizedString("sendCreateCode", comment: "Create code button"),
         cancelButton: String = NSLocalizedString("cancel", comment: "Cancel button"),
         skippedSingle: String? = nil,
         skippedMultipleFormat: String? = nil,
-        loadingMessage: String = NSLocalizedString("sendPreparing", comment: "Preparing files")
+        loadingMessage: String = NSLocalizedString("sendPreparing", comment: "Preparing files"),
+        rawSkippedICU: String? = nil
     ) {
         let localizedSkipped = Self.parseSkippedPlural(
-            NSLocalizedString("shareSkipped", comment: "Skipped shared items")
+            rawSkippedICU ?? NSLocalizedString("shareSkipped", comment: "Skipped shared items")
         )
         self.title = title == "desktopSendWith" ? "Send with TotalDrop" : title
         self.createCodeButton = createCodeButton == "sendCreateCode" ? "Create code" : createCodeButton
@@ -38,29 +41,36 @@ public struct ShareExtensionCopy: Equatable, Sendable {
         self.skippedMultipleFormat = skippedMultipleFormat
             ?? localizedSkipped?.multipleFormat
             ?? "%d shared items could not be read and were left out."
+        self.skippedMultipleTemplate = skippedMultipleFormat == nil ? localizedSkipped?.multipleTemplate : nil
         self.loadingMessage = loadingMessage == "sendPreparing" ? "Preparing your files…" : loadingMessage
     }
 
     public func skippedBanner(for count: Int) -> String {
         if count <= 1 {
-            return skippedSingle
+            return skippedSingle.replacingOccurrences(of: "{count}", with: "1")
+        }
+        if let template = skippedMultipleTemplate {
+            return template.replacingOccurrences(of: "{count}", with: String(count))
         }
         return String(format: skippedMultipleFormat, count)
     }
 
-    private static func parseSkippedPlural(_ raw: String) -> (single: String, multipleFormat: String)? {
+    private static func parseSkippedPlural(
+        _ raw: String
+    ) -> (single: String, multipleFormat: String, multipleTemplate: String)? {
         guard raw != "shareSkipped", raw.contains("plural,") else {
             return nil
         }
-        let single = extractPluralBranch("=1", in: raw) ?? extractPluralBranch("one", in: raw)
+        let singleRaw = extractPluralBranch("=1", in: raw) ?? extractPluralBranch("one", in: raw)
         let otherRaw = extractPluralBranch("other", in: raw)
-        guard let single, let otherRaw else {
+        guard let singleRaw, let otherRaw else {
             return nil
         }
+        let single = singleRaw.replacingOccurrences(of: "{count}", with: "1")
         let multipleFormat = otherRaw
             .replacingOccurrences(of: "%", with: "%%")
             .replacingOccurrences(of: "{count}", with: "%d")
-        return (single: single, multipleFormat: multipleFormat)
+        return (single: single, multipleFormat: multipleFormat, multipleTemplate: otherRaw)
     }
 
     private static func extractPluralBranch(_ selector: String, in icu: String) -> String? {
@@ -271,23 +281,30 @@ public enum ShareExtensionManifestStaging {
         return out
     }
 
-    /// Removes only a specific staged batch directory and `manifest.json` without touching
-    /// sibling in-flight batches or `Checkpoints/`.
+    /// Removes only a specific staged batch directory and removes `manifest.json`
+    /// only when it references that batch, so cancelling before staging or cancelling
+    /// a different batch never deletes an earlier unread share's manifest or `Checkpoints/`.
     public static func cleanupBatch(batchID: String?, containerRoot: URL) {
+        guard let batchID, isSafeSingleFilename(batchID) else {
+            return
+        }
         let fm = FileManager.default
         let inbox = containerRoot.appendingPathComponent(inboxDirectoryName, isDirectory: true)
-        let manifestURL = inbox.appendingPathComponent(manifestFileName, isDirectory: false)
-        try? fm.removeItem(at: manifestURL)
-        if let batchID, isSafeSingleFilename(batchID) {
-            let batchDir = inbox.appendingPathComponent(batchID, isDirectory: true)
-            try? fm.removeItem(at: batchDir)
+        if referencedShareDirectories(in: inbox).contains(batchID) {
+            let manifestURL = inbox.appendingPathComponent(manifestFileName, isDirectory: false)
+            try? fm.removeItem(at: manifestURL)
         }
+        let batchDir = inbox.appendingPathComponent(batchID, isDirectory: true)
+        try? fm.removeItem(at: batchDir)
     }
 
     /// Removes the pending `manifest.json` from `SharedInbox` without wiping active sibling
     /// transfer batches or `Checkpoints/`.
     public static func cleanupInbox(containerRoot: URL) {
-        cleanupBatch(batchID: nil, containerRoot: containerRoot)
+        let fm = FileManager.default
+        let inbox = containerRoot.appendingPathComponent(inboxDirectoryName, isDirectory: true)
+        let manifestURL = inbox.appendingPathComponent(manifestFileName, isDirectory: false)
+        try? fm.removeItem(at: manifestURL)
     }
 
     /// Computes TotalDrop protocol chunk count matching `totaldrop_proto::chunk_count`.
