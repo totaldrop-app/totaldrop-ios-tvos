@@ -44,6 +44,10 @@ public struct QRCodeScannerSheet: View {
     public let onDismiss: @MainActor () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if canImport(AVFoundation) && canImport(UIKit) && !targetEnvironment(simulator)
+    @State private var authorizationStatus: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
+    @State private var configurationFailed = false
+    #endif
 
     public init(
         title: String,
@@ -69,16 +73,29 @@ public struct QRCodeScannerSheet: View {
         NavigationStack {
             VStack(spacing: 16) {
                 #if canImport(AVFoundation) && canImport(UIKit) && !targetEnvironment(simulator)
-                if AVCaptureDevice.default(for: .video) != nil {
-                    CameraQRScannerRepresentable(onCodeDetected: onScanned)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .accessibilityLabel(title)
-                    Text(hintText)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                if AVCaptureDevice.default(for: .video) != nil && !configurationFailed {
+                    switch authorizationStatus {
+                    case .authorized:
+                        CameraQRScannerRepresentable(
+                            onCodeDetected: onScanned,
+                            onConfigurationFailed: {
+                                configurationFailed = true
+                            }
+                        )
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .accessibilityLabel(title)
+                        Text(hintText)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    case .notDetermined:
+                        ProgressView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    default:
+                        cameraUnavailableView
+                    }
                 } else {
                     cameraUnavailableView
                 }
@@ -88,6 +105,14 @@ public struct QRCodeScannerSheet: View {
             }
             .padding()
             .navigationTitle(title)
+            #if canImport(AVFoundation) && canImport(UIKit) && !targetEnvironment(simulator)
+            .task {
+                if authorizationStatus == .notDetermined {
+                    let granted = await AVCaptureDevice.requestAccess(for: .video)
+                    authorizationStatus = granted ? .authorized : .denied
+                }
+            }
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(cancelTitle, action: onDismiss)
@@ -122,26 +147,31 @@ private final class CaptureSessionBox: @unchecked Sendable {
 
 private struct CameraQRScannerRepresentable: UIViewControllerRepresentable {
     let onCodeDetected: @MainActor (String) -> Void
+    let onConfigurationFailed: @MainActor () -> Void
 
     func makeUIViewController(context: Context) -> CameraQRScannerViewController {
         let controller = CameraQRScannerViewController()
         controller.onCodeDetected = onCodeDetected
+        controller.onConfigurationFailed = onConfigurationFailed
         return controller
     }
 
     func updateUIViewController(_ uiViewController: CameraQRScannerViewController, context: Context) {
         uiViewController.onCodeDetected = onCodeDetected
+        uiViewController.onConfigurationFailed = onConfigurationFailed
     }
 }
 
 @MainActor
 private final class CameraQRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     var onCodeDetected: (@MainActor (String) -> Void)?
+    var onConfigurationFailed: (@MainActor () -> Void)?
 
     private let sessionBox = CaptureSessionBox()
     private let sessionQueue = DispatchQueue(label: "app.totaldrop.ios.qr-scanner")
     private var previewLayer: AVCaptureVideoPreviewLayer?
     private var didDeliverCode = false
+    private var isConfigured = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -156,6 +186,7 @@ private final class CameraQRScannerViewController: UIViewController, AVCaptureMe
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        guard isConfigured else { return }
         didDeliverCode = false
         let box = sessionBox
         sessionQueue.async {
@@ -180,12 +211,14 @@ private final class CameraQRScannerViewController: UIViewController, AVCaptureMe
               let input = try? AVCaptureDeviceInput(device: device),
               sessionBox.session.canAddInput(input)
         else {
+            onConfigurationFailed?()
             return
         }
         sessionBox.session.addInput(input)
 
         let metadataOutput = AVCaptureMetadataOutput()
         guard sessionBox.session.canAddOutput(metadataOutput) else {
+            onConfigurationFailed?()
             return
         }
         sessionBox.session.addOutput(metadataOutput)
@@ -197,6 +230,7 @@ private final class CameraQRScannerViewController: UIViewController, AVCaptureMe
         layer.frame = view.bounds
         view.layer.addSublayer(layer)
         previewLayer = layer
+        isConfigured = true
     }
 
     nonisolated func metadataOutput(

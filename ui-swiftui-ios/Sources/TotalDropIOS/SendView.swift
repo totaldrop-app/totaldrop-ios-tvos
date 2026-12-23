@@ -48,6 +48,7 @@ public struct SendView: View {
 
     @State private var showingFilePicker = false
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
+    @State private var pendingPhotoImports = 0
     @State private var copiedCode = false
     @State private var showingStopConfirm = false
 
@@ -108,7 +109,11 @@ public struct SendView: View {
             guard !newItems.isEmpty else { return }
             let itemsToLoad = newItems
             selectedPhotoItems = []
+            pendingPhotoImports += itemsToLoad.count
             Task { @MainActor in
+                defer {
+                    pendingPhotoImports = max(0, pendingPhotoImports - itemsToLoad.count)
+                }
                 var staged: [URL] = []
                 var anyFailed = false
                 for item in itemsToLoad {
@@ -255,7 +260,7 @@ public struct SendView: View {
                     .frame(maxWidth: .infinity, minHeight: minTapHeight)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(model.selectedURLs.isEmpty)
+            .disabled(model.selectedURLs.isEmpty || pendingPhotoImports > 0)
         }
     }
 

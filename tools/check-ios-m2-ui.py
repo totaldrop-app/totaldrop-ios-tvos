@@ -229,9 +229,32 @@ def check_m2_flows() -> None:
                 fail(f"{label} missing required M2 integration: {needle!r}")
 
 
+def _extract_required_exported_symbols(path: Path) -> set[str]:
+    import ast
+
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for node in tree.body:
+        target_name = None
+        value = None
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            target_name = node.target.id
+            value = node.value
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            target_name = node.targets[0].id
+            value = node.value
+        if target_name == "REQUIRED_EXPORTED_SYMBOLS" and isinstance(value, (ast.Tuple, ast.List)):
+            return {
+                elt.value
+                for elt in value.elts
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+            }
+    fail("tools/verify-xcframework.py missing REQUIRED_EXPORTED_SYMBOLS tuple assignment")
+    return set()
+
+
 def check_c_abi_symbol_parity() -> int:
     hdr_syms = set(HEADER_SYM_RE.findall(HEADER_PATH.read_text(encoding="utf-8")))
-    verify_syms = set(VERIFY_SYM_RE.findall(VERIFY_XCF_PATH.read_text(encoding="utf-8")))
+    verify_syms = _extract_required_exported_symbols(VERIFY_XCF_PATH)
     if hdr_syms != verify_syms:
         missing = sorted(hdr_syms - verify_syms)
         extra = sorted(verify_syms - hdr_syms)

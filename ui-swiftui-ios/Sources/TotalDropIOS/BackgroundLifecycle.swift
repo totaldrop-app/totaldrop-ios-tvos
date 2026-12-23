@@ -123,6 +123,7 @@ public final class BackgroundTransferLifecycle {
         endShortBackgroundTask()
         setKeepScreenAwake(false)
         activeStopCallback?()
+        activeTaskSlot.completeCurrent(success: false)
     }
 
     public func setSystemExpirationHandler(_ onSystemExpiration: @escaping @MainActor () -> Void) {

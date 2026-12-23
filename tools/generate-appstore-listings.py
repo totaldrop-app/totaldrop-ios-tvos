@@ -188,7 +188,7 @@ def build_keywords(catalog: dict[str, str], en_catalog: dict[str, str]) -> str:
         if any(bad in low for bad in FORBIDDEN_COMPETITOR_TOKENS):
             continue
         candidate = ",".join([*tokens, tok])
-        if len(candidate) <= MAX_KEYWORDS_LEN:
+        if len(candidate.encode("utf-8")) <= MAX_KEYWORDS_LEN:
             tokens.append(tok)
             seen.add(low)
     return ",".join(tokens)
@@ -216,8 +216,9 @@ def validate_listing(entry: dict[str, object]) -> None:
         raise ValueError(f"{locale}: promotionalText exceeds {MAX_PROMO_LEN} chars ({len(promo)})")
     if not description or len(description) > MAX_DESCRIPTION_LEN:
         raise ValueError(f"{locale}: description exceeds {MAX_DESCRIPTION_LEN} chars ({len(description)})")
-    if not keywords or len(keywords) > MAX_KEYWORDS_LEN:
-        raise ValueError(f"{locale}: keywords exceed {MAX_KEYWORDS_LEN} chars ({len(keywords)})")
+    kw_bytes = len(keywords.encode("utf-8"))
+    if not keywords or kw_bytes > MAX_KEYWORDS_LEN:
+        raise ValueError(f"{locale}: keywords exceed {MAX_KEYWORDS_LEN} UTF-8 bytes ({kw_bytes})")
 
     for field_name, text in (
         ("name", name),

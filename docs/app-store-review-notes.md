@@ -34,6 +34,7 @@ desktop/web browser running TotalDrop (`https://totaldrop.app`):
    - Open TotalDrop on the **Receive** tab.
    - Either tap the **QR Scan** button (Camera permission) to scan Device A's QR
      code, or type the short code manually.
+   - Tap **Connect** to start the encrypted handshake.
    - Both devices display the same **4 verification words** derived from the
      cryptographic handshake transcript so users can confirm there is no
      person-in-the-middle.

@@ -179,6 +179,15 @@ def verify_ipa(
         ):
             raise IpaVerificationError("app Info.plist missing app.totaldrop.ios.transfer")
 
+        url_schemes = {
+            str(s).lower()
+            for entry in (app_info.get("CFBundleURLTypes") or [])
+            if isinstance(entry, dict)
+            for s in (entry.get("CFBundleURLSchemes") or [])
+        }
+        if "totaldrop" not in url_schemes:
+            raise IpaVerificationError("app Info.plist missing totaldrop URL scheme in CFBundleURLTypes")
+
         if require_compiled_assets:
             assets_key = f"{app_prefix}/Assets.car"
             if assets_key not in entries:
@@ -245,6 +254,7 @@ def _make_synthetic_ipa(
     privacy_tracking: bool = False,
     valid_macho: bool = True,
     include_assets: bool = True,
+    include_url_scheme: bool = True,
     extra_entry: tuple[str, bytes] | None = None,
 ) -> None:
     app_info = {
@@ -259,6 +269,13 @@ def _make_synthetic_ipa(
         "UIBackgroundModes": ["processing"],
         "BGTaskSchedulerPermittedIdentifiers": ["app.totaldrop.ios.transfer"],
     }
+    if include_url_scheme:
+        app_info["CFBundleURLTypes"] = [
+            {
+                "CFBundleURLName": "app.totaldrop.url",
+                "CFBundleURLSchemes": ["totaldrop"],
+            }
+        ]
     ext_info = {
         "CFBundleIdentifier": "app.totaldrop.ios.share",
         "CFBundleShortVersionString": ext_short_version or short_version,
@@ -356,6 +373,10 @@ def run_self_test() -> int:
         no_assets = root / "no_assets.ipa"
         _make_synthetic_ipa(no_assets, include_assets=False)
         negatives.append(("missing Assets.car", no_assets, True))
+
+        no_scheme = root / "no_scheme.ipa"
+        _make_synthetic_ipa(no_scheme, include_url_scheme=False)
+        negatives.append(("missing totaldrop URL scheme", no_scheme, False))
 
         traversal = root / "traversal.ipa"
         _make_synthetic_ipa(traversal, extra_entry=("Payload/../evil.txt", b"x"))

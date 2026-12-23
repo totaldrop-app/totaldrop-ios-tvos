@@ -17,8 +17,13 @@ public struct ShareExtensionCopy: Equatable, Sendable {
     public let skippedSingle: String
     public let skippedMultipleFormat: String
     public let loadingMessage: String
+    public let stagingFailedMessage: String
+    public let openAppManuallyMessage: String
 
     private let skippedMultipleTemplate: String?
+    private let skippedPluralBranches: [String: String]
+    private let hasExplicitMultipleOverride: Bool
+    private let localeIdentifier: String
 
     public init(
         title: String = NSLocalizedString("desktopSendWith", comment: "Share extension title"),
@@ -27,7 +32,10 @@ public struct ShareExtensionCopy: Equatable, Sendable {
         skippedSingle: String? = nil,
         skippedMultipleFormat: String? = nil,
         loadingMessage: String = NSLocalizedString("sendPreparing", comment: "Preparing files"),
-        rawSkippedICU: String? = nil
+        stagingFailedMessage: String = NSLocalizedString("sendAddFailed", comment: "Staging failed"),
+        openAppManuallyMessage: String = NSLocalizedString("shareOpenAppManually", comment: "Open TotalDrop manually"),
+        rawSkippedICU: String? = nil,
+        locale: Locale = .current
     ) {
         let localizedSkipped = Self.parseSkippedPlural(
             rawSkippedICU ?? NSLocalizedString("shareSkipped", comment: "Skipped shared items")
@@ -42,12 +50,30 @@ public struct ShareExtensionCopy: Equatable, Sendable {
             ?? localizedSkipped?.multipleFormat
             ?? "%d shared items could not be read and were left out."
         self.skippedMultipleTemplate = skippedMultipleFormat == nil ? localizedSkipped?.multipleTemplate : nil
+        self.skippedPluralBranches = skippedMultipleFormat == nil ? (localizedSkipped?.branches ?? [:]) : [:]
+        self.hasExplicitMultipleOverride = skippedMultipleFormat != nil
+        self.localeIdentifier = locale.identifier
         self.loadingMessage = loadingMessage == "sendPreparing" ? "Preparing your files…" : loadingMessage
+        self.stagingFailedMessage = stagingFailedMessage == "sendAddFailed"
+            ? "The files could not be added. Try again."
+            : stagingFailedMessage
+        self.openAppManuallyMessage = openAppManuallyMessage == "shareOpenAppManually"
+            ? "Open TotalDrop to continue sending your shared items."
+            : openAppManuallyMessage
     }
 
     public func skippedBanner(for count: Int) -> String {
         if count <= 1 {
-            return skippedSingle.replacingOccurrences(of: "{count}", with: "1")
+            return skippedSingle.replacingOccurrences(of: "{count}", with: String(max(count, 1)))
+        }
+        if !hasExplicitMultipleOverride,
+           let branch = Self.selectPluralTemplate(
+               count: count,
+               localeIdentifier: localeIdentifier,
+               branches: skippedPluralBranches
+           )
+        {
+            return branch.replacingOccurrences(of: "{count}", with: String(count))
         }
         if let template = skippedMultipleTemplate {
             return template.replacingOccurrences(of: "{count}", with: String(count))
@@ -55,14 +81,68 @@ public struct ShareExtensionCopy: Equatable, Sendable {
         return String(format: skippedMultipleFormat, count)
     }
 
+    private static func selectPluralTemplate(
+        count: Int,
+        localeIdentifier: String,
+        branches: [String: String]
+    ) -> String? {
+        if let exact = branches["=\(count)"] {
+            return exact
+        }
+        let category = pluralCategory(for: count, localeIdentifier: localeIdentifier)
+        return branches[category] ?? branches["other"]
+    }
+
+    private static func pluralCategory(for n: Int, localeIdentifier: String) -> String {
+        let lang = localeIdentifier.split(whereSeparator: { $0 == "-" || $0 == "_" }).first?.lowercased() ?? "en"
+        let mod10 = n % 10
+        let mod100 = n % 100
+        switch lang {
+        case "ar":
+            if n == 0 { return "zero" }
+            if n == 1 { return "one" }
+            if n == 2 { return "two" }
+            if (3...10).contains(mod100) { return "few" }
+            if (11...99).contains(mod100) { return "many" }
+            return "other"
+        case "cs", "sk":
+            if n == 1 { return "one" }
+            if (2...4).contains(n) { return "few" }
+            return "other"
+        case "pl":
+            if n == 1 { return "one" }
+            if (2...4).contains(mod10) && !(12...14).contains(mod100) { return "few" }
+            return "many"
+        case "ru", "uk", "hr", "sr", "bs":
+            if mod10 == 1 && mod100 != 11 { return "one" }
+            if (2...4).contains(mod10) && !(12...14).contains(mod100) { return "few" }
+            return "many"
+        case "he", "iw":
+            if n == 1 { return "one" }
+            if n == 2 { return "two" }
+            if n > 10 && mod10 == 0 { return "many" }
+            return "other"
+        case "ja", "ko", "zh", "vi", "th", "id", "ms":
+            return "other"
+        default:
+            return n == 1 ? "one" : "other"
+        }
+    }
+
     private static func parseSkippedPlural(
         _ raw: String
-    ) -> (single: String, multipleFormat: String, multipleTemplate: String)? {
+    ) -> (single: String, multipleFormat: String, multipleTemplate: String, branches: [String: String])? {
         guard raw != "shareSkipped", raw.contains("plural,") else {
             return nil
         }
-        let singleRaw = extractPluralBranch("=1", in: raw) ?? extractPluralBranch("one", in: raw)
-        let otherRaw = extractPluralBranch("other", in: raw)
+        var branches: [String: String] = [:]
+        for selector in ["=0", "=1", "=2", "zero", "one", "two", "few", "many", "other"] {
+            if let text = extractPluralBranch(selector, in: raw) {
+                branches[selector] = text
+            }
+        }
+        let singleRaw = branches["=1"] ?? branches["one"]
+        let otherRaw = branches["other"]
         guard let singleRaw, let otherRaw else {
             return nil
         }
@@ -70,13 +150,19 @@ public struct ShareExtensionCopy: Equatable, Sendable {
         let multipleFormat = otherRaw
             .replacingOccurrences(of: "%", with: "%%")
             .replacingOccurrences(of: "{count}", with: "%d")
-        return (single: single, multipleFormat: multipleFormat, multipleTemplate: otherRaw)
+        return (single: single, multipleFormat: multipleFormat, multipleTemplate: otherRaw, branches: branches)
     }
 
     private static func extractPluralBranch(_ selector: String, in icu: String) -> String? {
         let token = selector + "{"
         guard let startRange = icu.range(of: token) else {
             return nil
+        }
+        if !selector.hasPrefix("="), startRange.lowerBound > icu.startIndex {
+            let prev = icu[icu.index(before: startRange.lowerBound)]
+            if prev.isLetter || prev.isNumber {
+                return nil
+            }
         }
         var cursor = startRange.upperBound
         var depth = 1
@@ -103,6 +189,7 @@ public struct ShareExtensionView: View {
     public let stagedItemNames: [String]
     public let skippedCount: Int
     public let isLoading: Bool
+    public let statusMessage: String?
     public let copy: ShareExtensionCopy
     public let onConfirm: @MainActor () -> Void
     public let onCancel: @MainActor () -> Void
@@ -111,6 +198,7 @@ public struct ShareExtensionView: View {
         stagedItemNames: [String],
         skippedCount: Int,
         isLoading: Bool = false,
+        statusMessage: String? = nil,
         copy: ShareExtensionCopy = ShareExtensionCopy(),
         onConfirm: @escaping @MainActor () -> Void,
         onCancel: @escaping @MainActor () -> Void
@@ -118,6 +206,7 @@ public struct ShareExtensionView: View {
         self.stagedItemNames = stagedItemNames
         self.skippedCount = skippedCount
         self.isLoading = isLoading
+        self.statusMessage = statusMessage
         self.copy = copy
         self.onConfirm = onConfirm
         self.onCancel = onCancel
@@ -152,6 +241,13 @@ public struct ShareExtensionView: View {
                         Text(copy.skippedBanner(for: skippedCount))
                             .font(.footnote)
                             .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if let statusMessage, !statusMessage.isEmpty {
+                        Text(statusMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 

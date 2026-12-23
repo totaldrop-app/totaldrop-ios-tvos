@@ -480,12 +480,12 @@ async fn run_prepared_send(
         Ok(report) => {
             let formatted_bytes = ctx.l10n.format_bytes(report.bytes);
             let headline = ctx.l10n.text("sendDone");
-            let summary_line = if is_text {
-                ctx.l10n.text("sendTextDone")
-            } else if report.files_failed > 0 {
+            let summary_line = if report.files_failed > 0 {
                 let failed = u64::try_from(report.files_failed).unwrap_or(u64::MAX);
                 ctx.strings
                     .get("sendSomeFailed", &[("count", Arg::Count(failed))])
+            } else if is_text {
+                ctx.l10n.text("sendTextDone")
             } else {
                 let count = u64::try_from(report.files_ok.max(1)).unwrap_or(u64::MAX);
                 ctx.strings
@@ -737,7 +737,7 @@ pub(crate) fn start_receive(
                             let placed_paths: Vec<String> = report
                                 .placed
                                 .iter()
-                                .map(|p| dest.join(p).to_string_lossy().into_owned())
+                                .map(|p| p.to_string_lossy().into_owned())
                                 .collect();
                             let folder_label = dest
                                 .file_name()
