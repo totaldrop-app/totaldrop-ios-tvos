@@ -23,7 +23,7 @@ and https://github.com/totaldrop-app/totaldrop-core).
 ## How to Test End-to-End Transfers
 
 You can test TotalDrop between two iOS devices, or between an iPhone and any
-desktop/web browser running TotalDrop (`https://totaldrop.app`):
+desktop, mobile, or CLI device running TotalDrop (`https://totaldrop.app/download/`):
 
 1. **Device A (Sender):**
    - Open TotalDrop on the **Send** tab.
@@ -45,7 +45,13 @@ desktop/web browser running TotalDrop (`https://totaldrop.app`):
    - Open **Photos** or **Files**, select an item, tap the iOS **Share** sheet,
      and pick **TotalDrop**.
    - The extension stages the shared payload into the shared App Group container
-     (`group.app.totaldrop.ios`) and opens the host app ready to send.
+     (`group.app.totaldrop.ios`) and attempts to open the host app (falling back
+     to a manual-open prompt when iOS restricts extension launches).
+   - **Export Compliance (`ITSAppUsesNonExemptEncryption = true`):** TotalDrop
+     implements end-to-end encryption in Rust (`CPace`, `Noise XXpsk3`,
+     `ML-KEM-768`, `ChaCha20-Poly1305`, `BLAKE3`, `Ed25519`). Publicly
+     available source-code notification under U.S. EAR `15 CFR §742.15(b)` and
+     French ANSSI applicability must be verified and recorded before submission.
 
 ---
 
@@ -56,14 +62,16 @@ desktop/web browser running TotalDrop (`https://totaldrop.app`):
 | **Camera (`NSCameraUsageDescription`)** | Used exclusively on demand when the user taps the QR scanner button on the Receive tab to read another device's transfer QR code. Never accessed at launch or in the background. |
 | **Local Network (`NSLocalNetworkUsageDescription`)** | Used to establish fast direct encrypted transfers when both devices are on the same Wi-Fi/LAN before falling back to the encrypted relay. |
 | **Background Processing (`UIBackgroundModes: processing`, `app.totaldrop.ios.transfer`)** | Used solely to let an active user-initiated file transfer finish cleanly or save a resumable checkpoint when the user briefly switches apps or locks the screen. |
-| **Local Notifications (`UNUserNotificationCenter`)** | Optional local completion/failure notification posted only when a transfer finishes while the app is backgrounded. Notification text never includes filenames or transfer codes. |
-| **Required Reason APIs (`PrivacyInfo.xcprivacy`)** | `UserDefaults` (`CA92.1` — user settings), `FileTimestamp` (`C617.1` — staged file metadata inside the app container), `DiskSpace` (`E174.1` — pre-receive free-space check), `SystemBootTime` (`35F9.1` — monotonic elapsed-time and transfer timeout measurement). |
+| **Local Notifications (`UNUserNotificationCenter`)** | Optional local completion/failure notification posted only when a transfer finishes while the app is backgrounded. Notification text is intended to omit filenames and transfer codes. |
+| **Required Reason APIs (`PrivacyInfo.xcprivacy`)** | `UserDefaults` (`CA92.1` — user settings), `FileTimestamp` (`C617.1` — staged file metadata inside the app container; `0A2A.1` — metadata on user-selected files), `DiskSpace` (`E174.1` — Share Extension pre-copy free-space check), `SystemBootTime` (`35F9.1` — monotonic elapsed-time and transfer timeout measurement). |
 
 ---
 
 ## App Store Privacy Nutrition Label Checklist
 
 Select **"No, we do not collect data from this app"** in App Store Connect App
-Privacy. TotalDrop's stateless rendezvous and relay servers see only transient
-network IP addresses required to route encrypted packets and retain zero logs,
-zero file names, zero file contents, and zero encryption keys.
+Privacy. TotalDrop's rendezvous and relay servers disable application logs and
+never see transfer codes, file names, file contents, or encryption keys. They
+process only transient network IP addresses and encrypted packets needed to
+route a transfer; Cloudflare (which operates the edge) retains standard
+short-lived request samples as disclosed in the Privacy Policy.

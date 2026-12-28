@@ -14,6 +14,8 @@ struct ShareExtensionStagingTests {
         "star*.png", "pipe|.txt", "quote\".txt", "lt<.txt", "gt>.txt", "back\\slash",
         "slash/name", "nul\u{0000}.txt", "tab\t.txt", "bidi\u{202E}gpj.exe", "lrm\u{200E}.txt",
         "zwj\u{200D}ok.txt", "zws\u{200B}.txt", "CON", "con.txt", "Com1.log", "LPT9 .txt",
+        "CONIN$", "conout$.txt", "CLOCK$", "COM\u{00B9}.txt", "com\u{00B2}", "COM\u{00B3}",
+        "lpt\u{00B9}.log", "LPT\u{00B2}", "LPT\u{00B3}",
         "CONSOLE.txt", String(repeating: "a", count: 255), String(repeating: "a", count: 256),
     ]
 

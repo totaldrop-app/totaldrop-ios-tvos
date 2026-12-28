@@ -122,7 +122,7 @@ any repository (blocked by CI `Secrets` / `gitleaks`).
 
 TotalDrop uses custom end-to-end cryptography implemented in Rust
 (`CPace`, `Noise XXpsk3`, `ML-KEM-768`, `ChaCha20-Poly1305`, `BLAKE3`,
-`Ed25519 + ML-DSA-65`). Because it implements encryption outside Apple OS
+`Ed25519`). Because it implements encryption outside Apple OS
 frameworks, **do not falsely set `ITSAppUsesNonExemptEncryption = false`**.
 
 Instead, before the first TestFlight / App Store release:

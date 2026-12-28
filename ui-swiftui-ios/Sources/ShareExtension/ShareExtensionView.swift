@@ -327,8 +327,11 @@ public enum ShareExtensionManifestStaging {
 
     private static let windowsReservedNames: Set<String> = [
         "CON", "PRN", "AUX", "NUL",
+        "CONIN$", "CONOUT$", "CLOCK$",
         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "COM\u{00B9}", "COM\u{00B2}", "COM\u{00B3}",
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "LPT\u{00B9}", "LPT\u{00B2}", "LPT\u{00B3}",
     ]
 
     private static let forbiddenFilenameScalars: Set<Unicode.Scalar> = [
@@ -507,7 +510,8 @@ public enum ShareExtensionManifestStaging {
     /// and isolated `batchID`.
     public static func stageFiles(
         _ urls: [URL],
-        containerRoot: URL
+        containerRoot: URL,
+        moveSources: Bool = false
     ) -> ShareStagingResult {
         let fm = FileManager.default
         let inbox = containerRoot.appendingPathComponent(inboxDirectoryName, isDirectory: true)
@@ -573,7 +577,15 @@ public enum ShareExtensionManifestStaging {
                 if fm.fileExists(atPath: dest.path) {
                     try fm.removeItem(at: dest)
                 }
-                try fm.copyItem(at: url, to: dest)
+                if moveSources {
+                    do {
+                        try fm.moveItem(at: url, to: dest)
+                    } catch {
+                        try fm.copyItem(at: url, to: dest)
+                    }
+                } else {
+                    try fm.copyItem(at: url, to: dest)
+                }
                 let attrs = try fm.attributesOfItem(atPath: dest.path)
                 guard (attrs[.type] as? FileAttributeType) == .typeRegular else {
                     try? fm.removeItem(at: slotDir)

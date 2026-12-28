@@ -274,8 +274,11 @@ public final class IOSAppModel {
 
     private nonisolated static let windowsReservedNames: Set<String> = [
         "CON", "PRN", "AUX", "NUL",
+        "CONIN$", "CONOUT$", "CLOCK$",
         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "COM\u{00B9}", "COM\u{00B2}", "COM\u{00B3}",
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "LPT\u{00B9}", "LPT\u{00B2}", "LPT\u{00B3}",
     ]
 
     private nonisolated static let forbiddenFilenameScalars: Set<Unicode.Scalar> = [

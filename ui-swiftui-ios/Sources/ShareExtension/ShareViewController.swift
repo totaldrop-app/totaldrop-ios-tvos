@@ -97,20 +97,30 @@ public final class ShareViewController: UIViewController {
                 return
             }
 
+            let cappedProviders = providers.prefix(Self.maxSharedFiles)
             var collectedURLs: [URL] = []
             var collectedText: String?
-            var failedLoads = 0
+            var failedLoads = max(0, providers.count - cappedProviders.count)
+            let fileCandidateTypes: [UTType] = [.fileURL, .image, .movie, .pdf]
 
-            for provider in providers {
+            for provider in cappedProviders {
                 if Task.isCancelled { return }
-                // Match concrete file/media types first, then .plainText/.url before generic .data/.item
-                // so text and URL shares are never captured as opaque binary files.
-                if let fileURL = await Self.copyFileAttachment(
-                    from: provider,
-                    into: scratchDir,
-                    candidateTypes: [.fileURL, .image, .movie, .pdf]
-                ) {
-                    collectedURLs.append(fileURL)
+                let conformsToFile = fileCandidateTypes.contains {
+                    provider.hasItemConformingToTypeIdentifier($0.identifier)
+                }
+                // Match concrete file/media types first; never fall through from a
+                // failed file provider into text/URL extraction (prevents leaking
+                // internal file:/// paths into shared-text.txt).
+                if conformsToFile {
+                    if let fileURL = await Self.copyFileAttachment(
+                        from: provider,
+                        into: scratchDir,
+                        candidateTypes: fileCandidateTypes
+                    ) {
+                        collectedURLs.append(fileURL)
+                    } else {
+                        failedLoads += 1
+                    }
                 } else if collectedText == nil,
                           let sharedText = await Self.extractTextAttachment(from: provider)
                 {
@@ -134,28 +144,41 @@ public final class ShareViewController: UIViewController {
             // file + text shares never drop text or overwrite the first manifest.
             var urlsToStage = collectedURLs
             if let text = collectedText, !text.isEmpty {
-                let existingNames = Set(urlsToStage.map { $0.lastPathComponent.lowercased() })
-                var textName = "shared-text.txt"
-                var suffix = 2
-                while existingNames.contains(textName.lowercased()) {
-                    textName = "shared-text-\(suffix).txt"
-                    suffix += 1
-                }
-                let textFileURL = scratchDir.appendingPathComponent(textName)
-                do {
-                    try Data(text.utf8).write(to: textFileURL, options: [.atomic])
-                    urlsToStage.append(textFileURL)
-                } catch {
+                let textData = Data(text.utf8)
+                let freeBytes = Self.availableDiskBytes(at: scratchDir) ?? 0
+                if textData.count <= Self.maxSharedTextBytes,
+                   freeBytes > Self.spareDiskBytes,
+                   Int64(textData.count) <= freeBytes - Self.spareDiskBytes
+                {
+                    let existingNames = Set(urlsToStage.map { $0.lastPathComponent.lowercased() })
+                    var textName = "shared-text.txt"
+                    var suffix = 2
+                    while existingNames.contains(textName.lowercased()) {
+                        textName = "shared-text-\(suffix).txt"
+                        suffix += 1
+                    }
+                    let textFileURL = scratchDir.appendingPathComponent(textName)
+                    do {
+                        try textData.write(to: textFileURL, options: [.atomic])
+                        urlsToStage.append(textFileURL)
+                    } catch {
+                        failedLoads += 1
+                    }
+                } else {
                     failedLoads += 1
                 }
             }
 
             let staged: ShareStagingResult
             if !urlsToStage.isEmpty {
-                staged = ShareExtensionManifestStaging.stageFiles(
-                    urlsToStage,
-                    containerRoot: containerRoot
-                )
+                let finalURLs = urlsToStage
+                staged = await Task.detached(priority: .userInitiated) {
+                    ShareExtensionManifestStaging.stageFiles(
+                        finalURLs,
+                        containerRoot: containerRoot,
+                        moveSources: true
+                    )
+                }.value
             } else {
                 staged = ShareStagingResult(names: [], skipped: 0, totalBytes: 0, manifestURL: nil)
             }
@@ -232,6 +255,22 @@ public final class ShareViewController: UIViewController {
         extensionContext?.cancelRequest(withError: error)
     }
 
+    private nonisolated static let maxSharedFiles = 250
+    private nonisolated static let maxSharedTextBytes = 1 * 1024 * 1024
+    private nonisolated static let spareDiskBytes: Int64 = 256 * 1024 * 1024
+
+    private nonisolated static func availableDiskBytes(at url: URL) -> Int64? {
+        if let important = (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage {
+            return important
+        }
+        guard let attrs = try? FileManager.default.attributesOfFileSystem(forPath: url.path),
+              let free = attrs[.systemFreeSize] as? NSNumber
+        else {
+            return nil
+        }
+        return free.int64Value
+    }
+
     private static func copyFileAttachment(
         from provider: NSItemProvider,
         into scratchDir: URL,
@@ -253,6 +292,22 @@ public final class ShareViewController: UIViewController {
                 // Reject symlinks and non-regular files.
                 guard let attrs = try? fm.attributesOfItem(atPath: sourceURL.path),
                       (attrs[.type] as? FileAttributeType) == .typeRegular
+                else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                guard let sizeNum = attrs[.size] as? NSNumber else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let fileSize = sizeNum.int64Value
+                if fileSize < 0 {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                guard let freeBytes = Self.availableDiskBytes(at: scratchDir),
+                      freeBytes > Self.spareDiskBytes,
+                      fileSize <= freeBytes - Self.spareDiskBytes
                 else {
                     continuation.resume(returning: nil)
                     return
@@ -295,7 +350,14 @@ public final class ShareViewController: UIViewController {
         if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
             return await withCheckedContinuation { continuation in
                 provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, _ in
-                    if let url = item as? URL {
+                    if let url = item as? URL, !url.isFileURL {
+                        continuation.resume(returning: url.absoluteString)
+                    } else if let data = item as? Data,
+                              let raw = String(data: data, encoding: .utf8)?
+                                  .trimmingCharacters(in: .whitespacesAndNewlines),
+                              let url = URL(string: raw),
+                              !url.isFileURL
+                    {
                         continuation.resume(returning: url.absoluteString)
                     } else {
                         continuation.resume(returning: nil)
