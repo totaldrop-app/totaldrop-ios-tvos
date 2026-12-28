@@ -7,6 +7,37 @@ import UniformTypeIdentifiers
 #if canImport(UIKit)
 import UIKit
 
+private final class ShareLoadProgressToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var progress: Progress?
+    private var isCancelled = false
+
+    func store(_ newProgress: Progress) {
+        let shouldCancel: Bool
+        lock.lock()
+        if isCancelled {
+            shouldCancel = true
+        } else {
+            progress = newProgress
+            shouldCancel = false
+        }
+        lock.unlock()
+        if shouldCancel {
+            newProgress.cancel()
+        }
+    }
+
+    func cancel() {
+        let active: Progress?
+        lock.lock()
+        isCancelled = true
+        active = progress
+        progress = nil
+        lock.unlock()
+        active?.cancel()
+    }
+}
+
 /// Principal `UIViewController` for the iOS Share Extension (`app.totaldrop.ios.share`).
 /// Extracts security-scoped attachments from `NSExtensionContext`, stages them into
 /// `group.app.totaldrop.ios/SharedInbox/manifest.json`, and hands off to `TotalDropIOS`
@@ -99,6 +130,7 @@ public final class ShareViewController: UIViewController {
 
             let cappedProviders = providers.prefix(Self.maxSharedFiles)
             var collectedURLs: [URL] = []
+            var reservedNames = Set<String>()
             var collectedText: String?
             var failedLoads = max(0, providers.count - cappedProviders.count)
             let fileCandidateTypes: [UTType] = [.fileURL, .image, .movie, .pdf]
@@ -115,8 +147,10 @@ public final class ShareViewController: UIViewController {
                     if let fileURL = await Self.copyFileAttachment(
                         from: provider,
                         into: scratchDir,
-                        candidateTypes: fileCandidateTypes
+                        candidateTypes: fileCandidateTypes,
+                        existingNames: reservedNames
                     ) {
+                        reservedNames.insert(fileURL.lastPathComponent.lowercased())
                         collectedURLs.append(fileURL)
                     } else {
                         failedLoads += 1
@@ -128,8 +162,10 @@ public final class ShareViewController: UIViewController {
                 } else if let fallbackURL = await Self.copyFileAttachment(
                     from: provider,
                     into: scratchDir,
-                    candidateTypes: [.data, .item]
+                    candidateTypes: [.data, .item],
+                    existingNames: reservedNames
                 ) {
+                    reservedNames.insert(fallbackURL.lastPathComponent.lowercased())
                     collectedURLs.append(fallbackURL)
                 } else {
                     failedLoads += 1
@@ -271,10 +307,58 @@ public final class ShareViewController: UIViewController {
         return free.int64Value
     }
 
+    private nonisolated static func copyValidatedFile(
+        from sourceURL: URL,
+        into scratchDir: URL,
+        existingNames: Set<String>
+    ) -> URL? {
+        let fm = FileManager.default
+        // Reject symlinks and non-regular files.
+        guard let attrs = try? fm.attributesOfItem(atPath: sourceURL.path),
+              (attrs[.type] as? FileAttributeType) == .typeRegular
+        else {
+            return nil
+        }
+        guard let sizeNum = attrs[.size] as? NSNumber else {
+            return nil
+        }
+        let fileSize = sizeNum.int64Value
+        if fileSize < 0 {
+            return nil
+        }
+        let rawName = sourceURL.lastPathComponent
+        let filename = ShareExtensionManifestStaging.isSafeSingleFilename(rawName)
+            ? rawName.precomposedStringWithCanonicalMapping
+            : "shared.bin"
+        // Skip duplicate filenames before copying to avoid double scratch disk usage.
+        if existingNames.contains(filename.lowercased()) {
+            return nil
+        }
+        guard let freeBytes = Self.availableDiskBytes(at: scratchDir),
+              freeBytes > Self.spareDiskBytes,
+              fileSize <= freeBytes - Self.spareDiskBytes
+        else {
+            return nil
+        }
+        let slot = scratchDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let destURL = slot.appendingPathComponent(filename)
+        do {
+            try fm.createDirectory(at: slot, withIntermediateDirectories: true)
+            try fm.copyItem(at: sourceURL, to: destURL)
+            return destURL
+        } catch {
+            try? fm.removeItem(at: slot)
+            return nil
+        }
+    }
+
+    // Keep NSItemProvider on @MainActor to avoid Swift 6 non-Sendable transfer errors;
+    // the background completion closure invokes only nonisolated copyValidatedFile().
     private static func copyFileAttachment(
         from provider: NSItemProvider,
         into scratchDir: URL,
-        candidateTypes: [UTType]
+        candidateTypes: [UTType],
+        existingNames: Set<String>
     ) async -> URL? {
         guard let matchedType = candidateTypes.first(where: {
             provider.hasItemConformingToTypeIdentifier($0.identifier)
@@ -282,55 +366,31 @@ public final class ShareViewController: UIViewController {
             return nil
         }
         let typeId = matchedType.identifier
-        return await withCheckedContinuation { continuation in
-            provider.loadFileRepresentation(forTypeIdentifier: typeId) { url, _ in
-                guard let sourceURL = url else {
-                    continuation.resume(returning: nil)
-                    return
+        let progressToken = ShareLoadProgressToken()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let progress = provider.loadFileRepresentation(forTypeIdentifier: typeId) { url, _ in
+                    guard let sourceURL = url else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    let copied = Self.copyValidatedFile(
+                        from: sourceURL,
+                        into: scratchDir,
+                        existingNames: existingNames
+                    )
+                    continuation.resume(returning: copied)
                 }
-                let fm = FileManager.default
-                // Reject symlinks and non-regular files.
-                guard let attrs = try? fm.attributesOfItem(atPath: sourceURL.path),
-                      (attrs[.type] as? FileAttributeType) == .typeRegular
-                else {
-                    continuation.resume(returning: nil)
-                    return
-                }
-                guard let sizeNum = attrs[.size] as? NSNumber else {
-                    continuation.resume(returning: nil)
-                    return
-                }
-                let fileSize = sizeNum.int64Value
-                if fileSize < 0 {
-                    continuation.resume(returning: nil)
-                    return
-                }
-                guard let freeBytes = Self.availableDiskBytes(at: scratchDir),
-                      freeBytes > Self.spareDiskBytes,
-                      fileSize <= freeBytes - Self.spareDiskBytes
-                else {
-                    continuation.resume(returning: nil)
-                    return
-                }
-                let rawName = sourceURL.lastPathComponent
-                let filename = ShareExtensionManifestStaging.isSafeSingleFilename(rawName)
-                    ? rawName.precomposedStringWithCanonicalMapping
-                    : "shared.bin"
-                let slot = scratchDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
-                let destURL = slot.appendingPathComponent(filename)
-                do {
-                    try fm.createDirectory(at: slot, withIntermediateDirectories: true)
-                    try fm.copyItem(at: sourceURL, to: destURL)
-                    continuation.resume(returning: destURL)
-                } catch {
-                    try? fm.removeItem(at: slot)
-                    continuation.resume(returning: nil)
-                }
+                progressToken.store(progress)
             }
+        } onCancel: {
+            progressToken.cancel()
         }
     }
 
+    // NSItemProvider.loadItem returns Void (no Progress handle), so guard with Task.isCancelled.
     private static func extractTextAttachment(from provider: NSItemProvider) async -> String? {
+        if Task.isCancelled { return nil }
         if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
             return await withCheckedContinuation { continuation in
                 provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
@@ -347,6 +407,7 @@ public final class ShareViewController: UIViewController {
                 }
             }
         }
+        if Task.isCancelled { return nil }
         if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
             return await withCheckedContinuation { continuation in
                 provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, _ in
