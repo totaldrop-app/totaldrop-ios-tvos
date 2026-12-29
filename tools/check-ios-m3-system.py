@@ -7,7 +7,7 @@
 Verifies:
   - `target-ios-arm64/PrivacyInfo.xcprivacy` is valid XML plist declaring
     `NSPrivacyTracking == False`, `NSPrivacyCollectedDataTypes == []`, and
-    required reason codes (`CA92.1`, `C617.1`, `0A2A.1`, `E174.1`, `35F9.1`).
+    required reason codes (`CA92.1`, `C617.1`, `3B52.1`, `E174.1`, `35F9.1`).
   - `target-ios-arm64/Info.plist` declares `NSCameraUsageDescription`,
     `NSLocalNetworkUsageDescription` (omitting unused `NSBonjourServices`),
     `UIBackgroundModes` (`processing`), `BGTaskSchedulerPermittedIdentifiers`
@@ -68,7 +68,7 @@ def check_privacy_manifest() -> None:
     }
     expected = {
         "NSPrivacyAccessedAPICategoryUserDefaults": {"CA92.1"},
-        "NSPrivacyAccessedAPICategoryFileTimestamp": {"C617.1", "0A2A.1"},
+        "NSPrivacyAccessedAPICategoryFileTimestamp": {"C617.1", "3B52.1"},
         "NSPrivacyAccessedAPICategoryDiskSpace": {"E174.1"},
         "NSPrivacyAccessedAPICategorySystemBootTime": {"35F9.1"},
     }
@@ -180,7 +180,7 @@ def main() -> int:
     check_swift_wiring()
     print(
         "iOS M3 system-integration & PrivacyInfo.xcprivacy audit OK "
-        "(0 tracking/data collection, 4 required API reasons, 35-lang InfoPlist.xcstrings, no unused Bonjour, ShareExtension/BGTask wired)."
+        "(0 tracking/data collection, 4 API categories, 5 required reason codes, 35-lang InfoPlist.xcstrings, no unused Bonjour, ShareExtension/BGTask wired)."
     )
     return 0
 
