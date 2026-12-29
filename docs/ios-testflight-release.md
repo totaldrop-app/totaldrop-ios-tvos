@@ -126,18 +126,19 @@ TotalDrop uses custom end-to-end cryptography implemented in Rust
 frameworks, **do not falsely set `ITSAppUsesNonExemptEncryption = false`**.
 
 Instead, before the first TestFlight / App Store release:
-1. Send a one-time **EAR `15 CFR §742.15(b)(2)` publicly available encryption
-   source-code notification** email to BIS (`crypt@bis.doc.gov`) and NSA
-   (`enc@nsa.gov`) pointing to `https://github.com/totaldrop-app/totaldrop-ios-tvos`,
+1. **Completed (`2026-12-29`):** One-time **EAR `15 CFR §742.15(b)(2)`
+   publicly available encryption source-code notification** email sent to BIS
+   (`crypt@bis.doc.gov`) and NSA (`enc@nsa.gov`) pointing to
+   `https://github.com/totaldrop-app/totaldrop-ios-tvos`,
    `https://github.com/totaldrop-app/totaldrop-core`,
    `https://github.com/totaldrop-app/totaldrop`, and the `totaldrop-app` org
-   URL (`https://github.com/totaldrop-app`). Since the 2021 rule
-   (`86 FR 16488`), notification applies only to non-standard cryptography;
-   sending this courtesy notice eliminates ambiguity for `CPace`, `Noise`, and
-   `BLAKE3`.
+   URL (`https://github.com/totaldrop-app`; receipt archived outside git). Since
+   the 2021 rule (`86 FR 16488`), notification applies only to non-standard
+   cryptography; sending this courtesy notice eliminates ambiguity for `CPace`,
+   `Noise`, and `BLAKE3`. Re-notify only if the source-code URL changes.
 2. In App Store Connect -> **App Encryption Documentation**, select that the app
    uses publicly available open-source encryption software notified under EAR
-   `§742.15(b)(2)` and retain a copy of the notification receipt for at least
+   `§742.15(b)(2)` and retain the archived notification receipt for at least
    **10 years** (EAR requires 5 years under `15 CFR §762.6`; 10 years aligns
    with OFAC's updated recordkeeping rule under `31 CFR §501.601`,
    `89 FR 74832`).

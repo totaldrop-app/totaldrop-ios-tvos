@@ -60,9 +60,9 @@ desktop, mobile, or CLI device running TotalDrop (`https://totaldrop.app/downloa
 encryption in Rust (`CPace`, `Noise XXpsk3`, `ML-KEM-768`, `ChaCha20-Poly1305`,
 `BLAKE3`, `Ed25519`). Publicly available source-code courtesy notification under
 U.S. EAR `15 CFR §742.15(b)(2)` (covering `CPace`/`Noise`/`BLAKE3` ambiguity)
-is tracked for manual filing prior to release. **France** is excluded from
-initial App Store availability until an ANSSI `LCEN Art. 30` declaration is
-filed.
+was sent on `2026-12-29` (receipt archived outside git). **France** is
+excluded from initial App Store availability until an ANSSI `LCEN Art. 30`
+declaration is filed.
 
 ---
 
