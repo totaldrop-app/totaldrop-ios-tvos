@@ -72,7 +72,7 @@ declaration is filed.
 |---|---|
 | **Camera (`NSCameraUsageDescription`)** | Used exclusively on demand when the user taps the QR scanner button on the Receive tab to read another device's transfer QR code. Never accessed at launch or in the background. |
 | **Local Network (`NSLocalNetworkUsageDescription`)** | Used to establish fast direct encrypted transfers when both devices are on the same Wi-Fi/LAN before falling back to the encrypted relay. |
-| **Background Processing (`UIBackgroundModes: processing`, `app.totaldrop.ios.transfer`)** | Used solely to let an active user-initiated file transfer finish cleanly or save a resumable checkpoint when the user briefly switches apps or locks the screen. |
+| **Background Processing (`UIBackgroundModes: processing`, `app.totaldrop.ios.transfer`)** | Used solely to allow a short grace window for an active user-initiated transfer when the user switches apps or locks the screen, and to record an interrupted-transfer notice if iOS terminates the task (interrupted transfers are not auto-resumed; `BGProcessingTaskRequest` runs only when scheduled later by iOS). |
 | **Local Notifications (`UNUserNotificationCenter`)** | Optional local completion/failure notification posted only when a transfer finishes while the app is backgrounded. Notification text is intended to omit filenames and transfer codes. |
 | **Required Reason APIs (`PrivacyInfo.xcprivacy`)** | `UserDefaults` (`CA92.1` — user settings), `FileTimestamp` (`C617.1` — staged file metadata inside the app/App Group container; `3B52.1` — metadata on user-selected files), `DiskSpace` (`E174.1` — Share Extension pre-copy free-space check), `SystemBootTime` (`35F9.1` — monotonic elapsed-time and transfer timeout measurement). |
 
@@ -84,8 +84,9 @@ TotalDrop's rendezvous and relay Workers disable application logs
 (`observability.enabled = false` / API `null`) and never see transfer words,
 file names, file contents, or encryption keys. Because Cloudflare (our edge
 infrastructure operator) retains mandatory sampled HTTP/security request logs
-carrying IP-derived country/ASN and request paths for **at least 31 days** on
-the Free plan, our App Store Connect App Privacy label conservatively declares
+carrying IP-derived country/ASN, requested URL, timestamp, response size, and
+client name (`User-Agent`) for **at least 31 days** on the Free plan, our
+App Store Connect App Privacy label conservatively declares
 `Location -> Coarse Location` (not linked to you, no tracking).
 
 ---
@@ -93,11 +94,17 @@ the Free plan, our App Store Connect App Privacy label conservatively declares
 ## App Store Privacy Nutrition Label Checklist (Submitter-Only — Do Not Paste Verbatim)
 
 Select the following conservative declaration in App Store Connect **App
-Privacy** so it matches both `PrivacyInfo.xcprivacy` (no on-device/SDK
-collection) and Cloudflare's mandatory adaptive edge request sampling:
+Privacy**. Note that `PrivacyInfo.xcprivacy` (`NSPrivacyCollectedDataTypes = []`)
+covers on-device app/SDK collection only, while App Store Connect
+`Location -> Coarse Location` conservatively covers Cloudflare's mandatory
+adaptive edge request sampling:
 
 - **Tracking:** `No`
 - **Data Linked to You:** None
 - **Data Not Linked to You:** `Location -> Coarse Location` (IP-derived
   country/ASN from Cloudflare's edge request samples retained for at least 31
   days; purpose: *App Functionality* / edge security & fault handling only).
+- **Pending Counsel Check (`totaldrop-app/totaldrop#1011`):** Confirm whether
+  Cloudflare's sampled requested URL, timestamp, response size, and
+  `User-Agent` metadata warrant any additional App Privacy diagnostics or usage
+  categories before public App Store submission.

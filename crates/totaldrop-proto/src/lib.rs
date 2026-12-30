@@ -123,10 +123,7 @@ const RESERVED: [&str; 31] = [
 const FORBIDDEN: [char; 10] = ['/', '\\', '\0', ':', '<', '>', '"', '|', '?', '*'];
 
 fn is_bidi_control(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
+    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Validate and normalize a path received in an `offer` or a container.
@@ -714,7 +711,21 @@ mod tests {
             Err(PathError::BidiControl(0))
         );
         assert_eq!(validate_path(&["con.txt"]), Err(PathError::ReservedName(0)));
+        assert_eq!(validate_path(&["CONIN$"]), Err(PathError::ReservedName(0)));
+        assert_eq!(validate_path(&["CONOUT$"]), Err(PathError::ReservedName(0)));
+        assert_eq!(validate_path(&["CLOCK$"]), Err(PathError::ReservedName(0)));
+        assert_eq!(
+            validate_path(&["COM\u{00B9}.txt"]),
+            Err(PathError::ReservedName(0))
+        );
         assert_eq!(validate_path(&["LPT9"]), Err(PathError::ReservedName(0)));
+        assert!(validate_path(&["\u{061C}\u{0645}\u{0644}\u{0641}.txt"]).is_ok());
+        assert!(validate_path(&["report\u{200E}.txt"]).is_ok());
+        assert!(validate_path(&["\u{200F}file.txt"]).is_ok());
+        assert_eq!(
+            validate_path(&["safe\u{2066}hidden.txt"]),
+            Err(PathError::BidiControl(0))
+        );
         assert_eq!(
             validate_path(&["notes."]),
             Err(PathError::TrailingDotOrSpace(0))

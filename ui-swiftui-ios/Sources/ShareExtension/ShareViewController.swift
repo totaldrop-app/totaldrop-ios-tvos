@@ -7,51 +7,25 @@ import UniformTypeIdentifiers
 #if canImport(UIKit)
 import UIKit
 
-private final class ShareLoadProgressToken: @unchecked Sendable {
-    private let lock = NSLock()
-    private var progress: Progress?
-    private var isCancelled = false
-
-    func store(_ newProgress: Progress) {
-        let shouldCancel: Bool
-        lock.lock()
-        if isCancelled {
-            shouldCancel = true
-        } else {
-            progress = newProgress
-            shouldCancel = false
-        }
-        lock.unlock()
-        if shouldCancel {
-            newProgress.cancel()
-        }
-    }
-
-    func cancel() {
-        let active: Progress?
-        lock.lock()
-        isCancelled = true
-        active = progress
-        progress = nil
-        lock.unlock()
-        active?.cancel()
-    }
-}
-
 /// Principal `UIViewController` for the iOS Share Extension (`app.totaldrop.ios.share`).
 /// Extracts security-scoped attachments from `NSExtensionContext`, stages them into
-/// `group.app.totaldrop.ios/SharedInbox/manifest.json`, and hands off to `TotalDropIOS`
-/// via `totaldrop://share-extension`.
+/// `group.app.totaldrop.ios/SharedInbox/share-<UUID>/`, and commits `manifest.json`
+/// only when the user taps Create code before handing off via `totaldrop://share-extension`.
 @MainActor
 public final class ShareViewController: UIViewController {
     private var hostingController: UIHostingController<ShareExtensionView>?
     private var stagingTask: Task<Void, Never>?
+    private var leaseTask: Task<Void, Never>?
     private var stagedNames: [String] = []
     private var skippedCount: Int = 0
     private var isLoading: Bool = true
     private var statusMessage: String?
     private var awaitingManualOpen: Bool = false
     private var currentBatchID: String?
+    private var pendingManifestData: Data?
+    private var manifestCommitted: Bool = false
+    private var isOpeningApp: Bool = false
+    private var didFinishExtension: Bool = false
     private let copy = ShareExtensionCopy()
 
     public override func viewDidLoad() {
@@ -59,6 +33,39 @@ public final class ShareViewController: UIViewController {
         view.backgroundColor = .systemBackground
         installHostView()
         beginExtractingAttachments()
+    }
+
+    public override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isBeingDismissed || isMovingFromParent {
+            stopPreviewLease()
+        }
+    }
+
+    private func startPreviewLease(batchID: String, containerRoot: URL) {
+        stopPreviewLease()
+        leaseTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 120_000_000_000)
+                guard !Task.isCancelled,
+                      let self,
+                      !self.manifestCommitted,
+                      !self.didFinishExtension,
+                      self.currentBatchID == batchID
+                else {
+                    return
+                }
+                ShareExtensionManifestStaging.refreshPreviewLease(
+                    batchID: batchID,
+                    containerRoot: containerRoot
+                )
+            }
+        }
+    }
+
+    private func stopPreviewLease() {
+        leaseTask?.cancel()
+        leaseTask = nil
     }
 
     private func installHostView() {
@@ -83,12 +90,16 @@ public final class ShareViewController: UIViewController {
             skippedCount: skippedCount,
             isLoading: isLoading,
             statusMessage: statusMessage,
+            awaitingManualOpen: awaitingManualOpen,
             copy: copy,
             onConfirm: { [weak self] in
                 self?.confirmHandoff()
             },
             onCancel: { [weak self] in
                 self?.cancelShare()
+            },
+            onDiscard: { [weak self] in
+                self?.discardShare()
             }
         )
     }
@@ -133,41 +144,63 @@ public final class ShareViewController: UIViewController {
             var reservedNames = Set<String>()
             var collectedText: String?
             var failedLoads = max(0, providers.count - cappedProviders.count)
-            let fileCandidateTypes: [UTType] = [.fileURL, .image, .movie, .pdf]
 
             for provider in cappedProviders {
                 if Task.isCancelled { return }
-                let conformsToFile = fileCandidateTypes.contains {
-                    provider.hasItemConformingToTypeIdentifier($0.identifier)
-                }
-                // Match concrete file/media types first; never fall through from a
-                // failed file provider into text/URL extraction (prevents leaking
-                // internal file:/// paths into shared-text.txt).
-                if conformsToFile {
-                    if let fileURL = await Self.copyFileAttachment(
-                        from: provider,
-                        into: scratchDir,
-                        candidateTypes: fileCandidateTypes,
-                        existingNames: reservedNames
-                    ) {
-                        reservedNames.insert(fileURL.lastPathComponent.lowercased())
-                        collectedURLs.append(fileURL)
-                    } else {
-                        failedLoads += 1
+                // Load `URL.self` first so `NSItemProvider(contentsOf:)` file shares preserve
+                // their real filename and full contents instead of returning a `.fileURL` stub.
+                // Then check concrete media types (without `.fileURL`), stop if the provider
+                // conforms to `.fileURL` (so folders never leak their path as text/data), then
+                // try disk-backed plain text (so large text never blows extension RAM), then
+                // bounded text/URL extraction, and finally generic `.data`/`.item`.
+                let wantsText = (collectedText == nil)
+                let currentReservedNames = reservedNames
+                let resolved = await ShareExtensionManifestStaging.resolveAttachment(
+                    conformsToFileURL: provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+                    copyFileURL: {
+                        await ShareExtensionManifestStaging.copyFileURLAttachment(
+                            from: provider,
+                            into: scratchDir,
+                            existingNames: currentReservedNames,
+                            spareDiskBytes: Self.spareDiskBytes
+                        )
+                    },
+                    copyMedia: {
+                        await Self.copyFileAttachment(
+                            from: provider,
+                            into: scratchDir,
+                            candidateTypes: [.pdf, .image, .movie],
+                            existingNames: currentReservedNames
+                        )
+                    },
+                    copyPlainText: {
+                        await ShareExtensionManifestStaging.copyPlainTextFileAttachment(
+                            from: provider,
+                            into: scratchDir,
+                            existingNames: currentReservedNames,
+                            spareDiskBytes: Self.spareDiskBytes
+                        )
+                    },
+                    extractText: {
+                        guard wantsText else { return nil }
+                        return await Self.extractTextAttachment(from: provider)
+                    },
+                    copyGenericData: {
+                        await Self.copyFileAttachment(
+                            from: provider,
+                            into: scratchDir,
+                            candidateTypes: [.data, .item],
+                            existingNames: currentReservedNames
+                        )
                     }
-                } else if collectedText == nil,
-                          let sharedText = await Self.extractTextAttachment(from: provider)
-                {
+                )
+                switch resolved {
+                case .file(let fileURL):
+                    reservedNames.insert(fileURL.lastPathComponent.lowercased())
+                    collectedURLs.append(fileURL)
+                case .text(let sharedText):
                     collectedText = sharedText
-                } else if let fallbackURL = await Self.copyFileAttachment(
-                    from: provider,
-                    into: scratchDir,
-                    candidateTypes: [.data, .item],
-                    existingNames: reservedNames
-                ) {
-                    reservedNames.insert(fallbackURL.lastPathComponent.lowercased())
-                    collectedURLs.append(fallbackURL)
-                } else {
+                case .rejected:
                     failedLoads += 1
                 }
             }
@@ -180,22 +213,25 @@ public final class ShareViewController: UIViewController {
             // file + text shares never drop text or overwrite the first manifest.
             var urlsToStage = collectedURLs
             if let text = collectedText, !text.isEmpty {
-                let textData = Data(text.utf8)
-                let freeBytes = Self.availableDiskBytes(at: scratchDir) ?? 0
-                if textData.count <= Self.maxSharedTextBytes,
-                   freeBytes > Self.spareDiskBytes,
-                   Int64(textData.count) <= freeBytes - Self.spareDiskBytes
+                let textByteCount = text.utf8.count
+                if textByteCount <= Self.maxSharedTextBytes,
+                   ShareExtensionManifestStaging.hasSufficientDiskSpace(
+                       fileSize: Int64(textByteCount),
+                       at: scratchDir,
+                       spareDiskBytes: Self.spareDiskBytes
+                   )
                 {
-                    let existingNames = Set(urlsToStage.map { $0.lastPathComponent.lowercased() })
+                    let textData = Data(text.utf8)
                     var textName = "shared-text.txt"
                     var suffix = 2
-                    while existingNames.contains(textName.lowercased()) {
+                    while reservedNames.contains(textName.lowercased()) {
                         textName = "shared-text-\(suffix).txt"
                         suffix += 1
                     }
                     let textFileURL = scratchDir.appendingPathComponent(textName)
                     do {
                         try textData.write(to: textFileURL, options: [.atomic])
+                        reservedNames.insert(textName.lowercased())
                         urlsToStage.append(textFileURL)
                     } catch {
                         failedLoads += 1
@@ -208,11 +244,14 @@ public final class ShareViewController: UIViewController {
             let staged: ShareStagingResult
             if !urlsToStage.isEmpty {
                 let finalURLs = urlsToStage
+                // Two-phase staging: `writeManifest: false` guarantees cancellation while
+                // the detached worker moves/copies files can never replace an unread manifest.
                 staged = await Task.detached(priority: .userInitiated) {
                     ShareExtensionManifestStaging.stageFiles(
                         finalURLs,
                         containerRoot: containerRoot,
-                        moveSources: true
+                        moveSources: true,
+                        writeManifest: false
                     )
                 }.value
             } else {
@@ -227,11 +266,18 @@ public final class ShareViewController: UIViewController {
                 return
             }
 
-            if staged.manifestURL != nil, !staged.names.isEmpty {
-                self.currentBatchID = staged.batchID
+            if let batchID = staged.batchID,
+               let manifestData = staged.manifestData,
+               !staged.names.isEmpty
+            {
+                self.currentBatchID = batchID
+                self.pendingManifestData = manifestData
+                self.manifestCommitted = false
                 self.stagedNames = staged.names
                 self.statusMessage = nil
+                self.startPreviewLease(batchID: batchID, containerRoot: containerRoot)
             } else {
+                self.stopPreviewLease()
                 if let batchID = staged.batchID {
                     ShareExtensionManifestStaging.cleanupBatch(
                         batchID: batchID,
@@ -239,6 +285,8 @@ public final class ShareViewController: UIViewController {
                     )
                 }
                 self.currentBatchID = nil
+                self.pendingManifestData = nil
+                self.manifestCommitted = false
                 self.stagedNames = []
                 self.statusMessage = self.copy.stagingFailedMessage
             }
@@ -249,20 +297,62 @@ public final class ShareViewController: UIViewController {
     }
 
     private func confirmHandoff() {
-        guard currentBatchID != nil,
-              let url = URL(string: ShareExtensionManifestStaging.handoffURLString),
-              let context = extensionContext
+        guard !isOpeningApp, !didFinishExtension else { return }
+        guard let batchID = currentBatchID,
+              let manifestData = pendingManifestData
         else {
-            statusMessage = copy.openAppManuallyMessage
-            awaitingManualOpen = currentBatchID != nil
+            if awaitingManualOpen {
+                didFinishExtension = true
+                extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+            } else {
+                statusMessage = copy.stagingFailedMessage
+                refreshView()
+            }
+            return
+        }
+        guard let containerRoot = appGroupContainerRoot() else {
+            statusMessage = copy.stagingFailedMessage
             refreshView()
             return
         }
+        if !manifestCommitted {
+            stopPreviewLease()
+            guard ShareExtensionManifestStaging.commitManifest(
+                data: manifestData,
+                batchID: batchID,
+                containerRoot: containerRoot
+            ) != nil else {
+                ShareExtensionManifestStaging.cleanupBatch(
+                    batchID: batchID,
+                    containerRoot: containerRoot
+                )
+                currentBatchID = nil
+                pendingManifestData = nil
+                stagedNames = []
+                statusMessage = copy.stagingFailedMessage
+                refreshView()
+                return
+            }
+            manifestCommitted = true
+        }
+        guard let url = URL(string: ShareExtensionManifestStaging.handoffURLString),
+              let context = extensionContext
+        else {
+            awaitingManualOpen = true
+            statusMessage = copy.openAppManuallyMessage
+            refreshView()
+            return
+        }
+        isOpeningApp = true
         context.open(url) { [weak self] success in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, !self.didFinishExtension else { return }
+                self.isOpeningApp = false
                 if success {
+                    self.didFinishExtension = true
                     self.currentBatchID = nil
+                    self.pendingManifestData = nil
+                    self.manifestCommitted = false
                     self.awaitingManualOpen = false
                     self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
                 } else {
@@ -275,18 +365,31 @@ public final class ShareViewController: UIViewController {
     }
 
     private func cancelShare() {
+        guard !isOpeningApp, !didFinishExtension else { return }
         stagingTask?.cancel()
         if awaitingManualOpen {
+            didFinishExtension = true
             extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
             return
         }
+        discardShare()
+    }
+
+    private func discardShare() {
+        guard !isOpeningApp, !didFinishExtension else { return }
+        didFinishExtension = true
+        stagingTask?.cancel()
+        stopPreviewLease()
         if let containerRoot = appGroupContainerRoot() {
             ShareExtensionManifestStaging.cleanupBatch(
                 batchID: currentBatchID,
                 containerRoot: containerRoot
             )
-            currentBatchID = nil
         }
+        currentBatchID = nil
+        pendingManifestData = nil
+        manifestCommitted = false
+        awaitingManualOpen = false
         let error = NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)
         extensionContext?.cancelRequest(withError: error)
     }
@@ -294,18 +397,6 @@ public final class ShareViewController: UIViewController {
     private nonisolated static let maxSharedFiles = 250
     private nonisolated static let maxSharedTextBytes = 1 * 1024 * 1024
     private nonisolated static let spareDiskBytes: Int64 = 256 * 1024 * 1024
-
-    private nonisolated static func availableDiskBytes(at url: URL) -> Int64? {
-        if let important = (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage {
-            return important
-        }
-        guard let attrs = try? FileManager.default.attributesOfFileSystem(forPath: url.path),
-              let free = attrs[.systemFreeSize] as? NSNumber
-        else {
-            return nil
-        }
-        return free.int64Value
-    }
 
     private nonisolated static func copyValidatedFile(
         from sourceURL: URL,
@@ -315,17 +406,12 @@ public final class ShareViewController: UIViewController {
         let fm = FileManager.default
         // Reject symlinks and non-regular files.
         guard let attrs = try? fm.attributesOfItem(atPath: sourceURL.path),
-              (attrs[.type] as? FileAttributeType) == .typeRegular
+              (attrs[.type] as? FileAttributeType) == .typeRegular,
+              let sizeNum = attrs[.size] as? NSNumber
         else {
             return nil
         }
-        guard let sizeNum = attrs[.size] as? NSNumber else {
-            return nil
-        }
         let fileSize = sizeNum.int64Value
-        if fileSize < 0 {
-            return nil
-        }
         let rawName = sourceURL.lastPathComponent
         let filename = ShareExtensionManifestStaging.isSafeSingleFilename(rawName)
             ? rawName.precomposedStringWithCanonicalMapping
@@ -334,10 +420,11 @@ public final class ShareViewController: UIViewController {
         if existingNames.contains(filename.lowercased()) {
             return nil
         }
-        guard let freeBytes = Self.availableDiskBytes(at: scratchDir),
-              freeBytes > Self.spareDiskBytes,
-              fileSize <= freeBytes - Self.spareDiskBytes
-        else {
+        guard ShareExtensionManifestStaging.hasSufficientDiskSpace(
+            fileSize: fileSize,
+            at: scratchDir,
+            spareDiskBytes: Self.spareDiskBytes
+        ) else {
             return nil
         }
         let slot = scratchDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -389,6 +476,7 @@ public final class ShareViewController: UIViewController {
     }
 
     // NSItemProvider.loadItem returns Void (no Progress handle), so guard with Task.isCancelled.
+    // Plain text normally resolves through disk-backed copyPlainTextFileAttachment first.
     private static func extractTextAttachment(from provider: NSItemProvider) async -> String? {
         if Task.isCancelled { return nil }
         if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
