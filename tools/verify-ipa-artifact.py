@@ -48,11 +48,11 @@ MACHO_MAGICS: set[int] = {
     0xBFBAFECA,  # FAT_CIGAM_64
 }
 
-REQUIRED_PRIVACY_REASONS: dict[str, str] = {
-    "NSPrivacyAccessedAPICategoryUserDefaults": "CA92.1",
-    "NSPrivacyAccessedAPICategoryFileTimestamp": "C617.1",
-    "NSPrivacyAccessedAPICategoryDiskSpace": "E174.1",
-    "NSPrivacyAccessedAPICategorySystemBootTime": "35F9.1",
+REQUIRED_PRIVACY_REASONS: dict[str, set[str]] = {
+    "NSPrivacyAccessedAPICategoryUserDefaults": {"CA92.1"},
+    "NSPrivacyAccessedAPICategoryFileTimestamp": {"C617.1", "3B52.1"},
+    "NSPrivacyAccessedAPICategoryDiskSpace": {"E174.1"},
+    "NSPrivacyAccessedAPICategorySystemBootTime": {"35F9.1"},
 }
 
 
@@ -82,9 +82,10 @@ def _validate_privacy_plist(raw: bytes, label: str) -> None:
         for item in apis
         if isinstance(item, dict)
     }
-    for api_type, reason in REQUIRED_PRIVACY_REASONS.items():
-        if reason not in by_type.get(api_type, set()):
-            raise IpaVerificationError(f"{label}: missing {api_type} reason {reason}")
+    for api_type, reasons in REQUIRED_PRIVACY_REASONS.items():
+        missing = sorted(reasons - by_type.get(api_type, set()))
+        if missing:
+            raise IpaVerificationError(f"{label}: missing {api_type} reason(s) {', '.join(missing)}")
 
 
 def _validate_macho_header(raw: bytes, label: str) -> None:
@@ -252,6 +253,7 @@ def _make_synthetic_ipa(
     include_extension: bool = True,
     include_privacy: bool = True,
     privacy_tracking: bool = False,
+    omit_privacy_reason: tuple[str, str] | None = None,
     valid_macho: bool = True,
     include_assets: bool = True,
     include_url_scheme: bool = True,
@@ -293,7 +295,11 @@ def _make_synthetic_ipa(
         "NSPrivacyAccessedAPITypes": [
             {
                 "NSPrivacyAccessedAPIType": k,
-                "NSPrivacyAccessedAPITypeReasons": [v],
+                "NSPrivacyAccessedAPITypeReasons": sorted(
+                    v - {omit_privacy_reason[1]}
+                    if omit_privacy_reason and omit_privacy_reason[0] == k
+                    else v
+                ),
             }
             for k, v in REQUIRED_PRIVACY_REASONS.items()
         ],
@@ -365,6 +371,13 @@ def run_self_test() -> int:
         tracking = root / "tracking.ipa"
         _make_synthetic_ipa(tracking, privacy_tracking=True)
         negatives.append(("NSPrivacyTracking=True", tracking, False))
+
+        no_3b52 = root / "no_3b52.ipa"
+        _make_synthetic_ipa(
+            no_3b52,
+            omit_privacy_reason=("NSPrivacyAccessedAPICategoryFileTimestamp", "3B52.1"),
+        )
+        negatives.append(("missing FileTimestamp 3B52.1", no_3b52, False))
 
         bad_bin = root / "bad_bin.ipa"
         _make_synthetic_ipa(bad_bin, valid_macho=False)

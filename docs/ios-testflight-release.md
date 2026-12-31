@@ -122,19 +122,28 @@ any repository (blocked by CI `Secrets` / `gitleaks`).
 
 TotalDrop uses custom end-to-end cryptography implemented in Rust
 (`CPace`, `Noise XXpsk3`, `ML-KEM-768`, `ChaCha20-Poly1305`, `BLAKE3`,
-`Ed25519 + ML-DSA-65`). Because it implements encryption outside Apple OS
+`Ed25519`). Because it implements encryption outside Apple OS
 frameworks, **do not falsely set `ITSAppUsesNonExemptEncryption = false`**.
 
 Instead, before the first TestFlight / App Store release:
-1. Send the one-time **EAR §742.15(b) publicly available open-source encryption
-   source-code notification** email to BIS (`crypt@bis.doc.gov`) and NSA
-   (`enc@nsa.gov`) pointing to `https://github.com/totaldrop-app/totaldrop-core`
-   and `https://github.com/totaldrop-app/totaldrop-ios-tvos`.
+1. **Completed (`2026-12-29`):** One-time **EAR `15 CFR §742.15(b)(2)`
+   publicly available encryption source-code notification** email sent to BIS
+   (`crypt@bis.doc.gov`) and NSA (`enc@nsa.gov`) pointing to
+   `https://github.com/totaldrop-app/totaldrop-ios-tvos`,
+   `https://github.com/totaldrop-app/totaldrop-core`,
+   `https://github.com/totaldrop-app/totaldrop`, and the `totaldrop-app` org
+   URL (`https://github.com/totaldrop-app`; receipt archived outside git). Since
+   the 2021 rule (`86 FR 16488`), notification applies only to non-standard
+   cryptography; sending this courtesy notice eliminates ambiguity for `CPace`,
+   `Noise`, and `BLAKE3`. Re-notify only if the source-code URL changes.
 2. In App Store Connect -> **App Encryption Documentation**, select that the app
    uses publicly available open-source encryption software notified under EAR
-   §742.15(b) and keep a copy of the notification receipt on file.
-3. If distributing in France, complete the French ANSSI encryption declaration
-   or restrict storefront availability until cleared.
+   `§742.15(b)(2)` and retain the archived notification receipt for at least
+   **10 years** (EAR requires 5 years under `15 CFR §762.6`; 10 years aligns
+   with OFAC's updated recordkeeping rule under `31 CFR §501.601`,
+   `89 FR 74832`).
+3. **France** is excluded from initial App Store storefront availability until
+   a French ANSSI `LCEN Art. 30` declaration is filed.
 
 ---
 

@@ -7,7 +7,7 @@
 Verifies:
   - `target-ios-arm64/PrivacyInfo.xcprivacy` is valid XML plist declaring
     `NSPrivacyTracking == False`, `NSPrivacyCollectedDataTypes == []`, and
-    required reason codes (`CA92.1`, `C617.1`, `E174.1`, `35F9.1`).
+    required reason codes (`CA92.1`, `C617.1`, `3B52.1`, `E174.1`, `35F9.1`).
   - `target-ios-arm64/Info.plist` declares `NSCameraUsageDescription`,
     `NSLocalNetworkUsageDescription` (omitting unused `NSBonjourServices`),
     `UIBackgroundModes` (`processing`), `BGTaskSchedulerPermittedIdentifiers`
@@ -67,14 +67,15 @@ def check_privacy_manifest() -> None:
         if isinstance(item, dict)
     }
     expected = {
-        "NSPrivacyAccessedAPICategoryUserDefaults": "CA92.1",
-        "NSPrivacyAccessedAPICategoryFileTimestamp": "C617.1",
-        "NSPrivacyAccessedAPICategoryDiskSpace": "E174.1",
-        "NSPrivacyAccessedAPICategorySystemBootTime": "35F9.1",
+        "NSPrivacyAccessedAPICategoryUserDefaults": {"CA92.1"},
+        "NSPrivacyAccessedAPICategoryFileTimestamp": {"C617.1", "3B52.1"},
+        "NSPrivacyAccessedAPICategoryDiskSpace": {"E174.1"},
+        "NSPrivacyAccessedAPICategorySystemBootTime": {"35F9.1"},
     }
-    for api_type, reason in expected.items():
-        if reason not in by_type.get(api_type, set()):
-            fail(f"PrivacyInfo.xcprivacy: missing {api_type} reason {reason}")
+    for api_type, reasons in expected.items():
+        missing = sorted(reasons - by_type.get(api_type, set()))
+        if missing:
+            fail(f"PrivacyInfo.xcprivacy: missing {api_type} reason(s) {', '.join(missing)}")
 
 
 def check_ios_info_plist() -> None:
@@ -179,7 +180,7 @@ def main() -> int:
     check_swift_wiring()
     print(
         "iOS M3 system-integration & PrivacyInfo.xcprivacy audit OK "
-        "(0 tracking/data collection, 4 required API reasons, 35-lang InfoPlist.xcstrings, no unused Bonjour, ShareExtension/BGTask wired)."
+        "(0 tracking/data collection, 4 API categories, 5 required reason codes, 35-lang InfoPlist.xcstrings, no unused Bonjour, ShareExtension/BGTask wired)."
     )
     return 0
 

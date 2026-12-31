@@ -274,8 +274,11 @@ public final class IOSAppModel {
 
     private nonisolated static let windowsReservedNames: Set<String> = [
         "CON", "PRN", "AUX", "NUL",
+        "CONIN$", "CONOUT$", "CLOCK$",
         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "COM\u{00B9}", "COM\u{00B2}", "COM\u{00B3}",
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "LPT\u{00B9}", "LPT\u{00B2}", "LPT\u{00B3}",
     ]
 
     private nonisolated static let forbiddenFilenameScalars: Set<Unicode.Scalar> = [
@@ -1094,6 +1097,76 @@ public final class IOSAppModel {
     }
 
     nonisolated static let ingestedDirectoryPrefix = ".ingested-"
+    nonisolated static let shareDirectoryPrefix = "share-"
+    nonisolated static let staleShareDirectoryAge: TimeInterval = 10 * 60
+
+    nonisolated static func referencedShareDirectories(in inbox: URL) -> Set<String> {
+        let fm = FileManager.default
+        let inboxPrefix = inbox.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        var candidates = ["manifest.json"]
+        if let names = try? fm.contentsOfDirectory(atPath: inbox.path) {
+            for name in names where name.hasPrefix(".manifest-consuming-") && name.hasSuffix(".json") {
+                candidates.append(name)
+            }
+        }
+        var kept = Set<String>()
+        for filename in candidates {
+            let manifestURL = inbox.appendingPathComponent(filename, isDirectory: false)
+            guard let attrs = try? fm.attributesOfItem(atPath: manifestURL.path),
+                  (attrs[.type] as? FileAttributeType) == .typeRegular,
+                  let size = (attrs[.size] as? NSNumber)?.uint64Value,
+                  size <= UInt64(maxShareManifestBytes),
+                  let data = try? Data(contentsOf: manifestURL),
+                  data.count <= maxShareManifestBytes,
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let entries = object["entries"] as? [[String: Any]]
+            else {
+                continue
+            }
+            for entry in entries {
+                guard let rawPath = entry["stagedPath"] as? String else { continue }
+                let path = URL(fileURLWithPath: rawPath).resolvingSymlinksInPath().standardizedFileURL.path
+                guard path.hasPrefix(inboxPrefix),
+                      let firstComponent = path.dropFirst(inboxPrefix.count).split(separator: "/", maxSplits: 1).first,
+                      firstComponent.hasPrefix(shareDirectoryPrefix)
+                else {
+                    continue
+                }
+                kept.insert(String(firstComponent))
+            }
+        }
+        return kept
+    }
+
+    /// Sweeps expired unreferenced `share-*` directories inside the resolved App Group inbox.
+    func sweepStaleShareDirectories() {
+        guard let container = resolvedAppGroupContainer else { return }
+        let inbox = container.appendingPathComponent("SharedInbox", isDirectory: true)
+        Self.removeStaleShareDirectories(in: inbox)
+    }
+
+    /// Removes orphaned `share-*` staging directories older than `staleShareDirectoryAge`
+    /// that are not referenced by the current pending `manifest.json` or claimed manifests.
+    nonisolated static func removeStaleShareDirectories(
+        in inbox: URL,
+        keeping retainedDirectories: Set<String> = [],
+        now: Date = Date(),
+        fileManager fm: FileManager = .default
+    ) {
+        let kept = retainedDirectories.union(referencedShareDirectories(in: inbox))
+        guard let names = try? fm.contentsOfDirectory(atPath: inbox.path) else { return }
+        for name in names where name.hasPrefix(shareDirectoryPrefix) && !kept.contains(name) {
+            let dir = inbox.appendingPathComponent(name, isDirectory: true)
+            guard let attrs = try? fm.attributesOfItem(atPath: dir.path),
+                  (attrs[.type] as? FileAttributeType) == .typeDirectory,
+                  let modified = attrs[.modificationDate] as? Date,
+                  now.timeIntervalSince(modified) > staleShareDirectoryAge
+            else {
+                continue
+            }
+            try? fm.removeItem(at: dir)
+        }
+    }
 
     /// Removes now-empty staging directories left behind after a move, walking up
     /// to (but never removing) `inbox`.
@@ -1546,6 +1619,7 @@ public struct TotalDropIOSApp: App {
                     model.isAppInForeground = (newPhase == .active)
                     if newPhase == .active {
                         _ = model.ingestShareExtensionManifest()
+                        model.sweepStaleShareDirectories()
                         _ = model.restoreInterruptedCheckpointIfPresent()
                     }
                 }
