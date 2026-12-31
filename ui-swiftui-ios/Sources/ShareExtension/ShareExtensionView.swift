@@ -7,6 +7,11 @@ import UniformTypeIdentifiers
 #if canImport(UIKit)
 import UIKit
 #endif
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// Thread-safe cancellation bridge between Swift concurrency task cancellation
 /// and Foundation `Progress` handles returned by `NSItemProvider`.
@@ -754,13 +759,61 @@ public enum ShareExtensionManifestStaging {
         }
     }
 
+    private static let binaryPlistMagic: [UInt8] = Array("bplist00".utf8)
+
+    /// Returns `true` when `sourceURL` refers to a regular non-symlink file starting
+    /// with the `bplist00` binary property list magic header (which `NSItemProvider`
+    /// produces for `loadFileRepresentation(forTypeIdentifier: "public.plain-text")`
+    /// when backed by `NSItemProvider(item: NSString, typeIdentifier:)`).
+    static func isBinaryPropertyList(at sourceURL: URL) -> Bool {
+        guard sourceURL.isFileURL else {
+            return false
+        }
+        let accessed = sourceURL.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                sourceURL.stopAccessingSecurityScopedResource()
+            }
+        }
+        #if canImport(Darwin) || canImport(Glibc)
+        let fd = open(sourceURL.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else {
+            return false
+        }
+        defer { close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else {
+            return false
+        }
+        var header = [UInt8](repeating: 0, count: binaryPlistMagic.count)
+        let readOK = header.withUnsafeMutableBytes { buf -> Bool in
+            guard let base = buf.baseAddress else { return false }
+            var totalRead = 0
+            while totalRead < buf.count {
+                let n = read(fd, base.advanced(by: totalRead), buf.count - totalRead)
+                if n > 0 {
+                    totalRead += n
+                } else if n < 0 && errno == EINTR {
+                    continue
+                } else {
+                    return false
+                }
+            }
+            return true
+        }
+        return readOK && header == binaryPlistMagic
+        #else
+        return false
+        #endif
+    }
+
     /// Loads a `public.plain-text` attachment via disk-backed `loadFileRepresentation`
     /// so shared text of any size is checked on disk before copying instead of being
     /// pulled unboundedly into extension memory via `loadItem`.
     /// Returns:
     /// - `.file(url)` when a non-empty regular text file was copied onto disk (including `> 1 MiB`),
     /// - `.rejected` when a representation exists on disk but is empty, non-regular, or lacks spare disk space,
-    /// - `nil` when the provider does not expose a file representation for `public.plain-text` so fallback loaders may run.
+    /// - `nil` when the provider does not expose a file representation for `public.plain-text` or emits a `bplist00` keyed archive so fallback loaders (`extractText` / `loadItem`) may run.
     @MainActor
     public static func copyPlainTextFileAttachment(
         from provider: NSItemProvider,
@@ -780,6 +833,13 @@ public enum ShareExtensionManifestStaging {
             await withCheckedContinuation { continuation in
                 let progress = provider.loadFileRepresentation(forTypeIdentifier: plainTextId) { @Sendable (url, _) in
                     guard let sourceURL = url else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    // NSItemProvider(item: NSString, typeIdentifier: "public.plain-text")
+                    // materializes a keyed binary plist archive instead of UTF-8 text; return
+                    // nil so extractText decodes it via loadItem under the 1 MiB cap.
+                    if isBinaryPropertyList(at: sourceURL) {
                         continuation.resume(returning: nil)
                         return
                     }

@@ -402,6 +402,54 @@ struct ShareExtensionStagingTests {
         ShareExtensionManifestStaging.removeStaleShareDirectories(in: inbox, now: now, fileManager: fm)
         #expect(fm.fileExists(atPath: liveDir.path))
         #expect(!fm.fileExists(atPath: abandonedDir.path))
+
+        // Host-app sweep also preserves a leased preview batch and removes an expired unreferenced batch.
+        let expiredByHostDir = inbox.appendingPathComponent("share-HOST-EXPIRED", isDirectory: true)
+        try fm.createDirectory(at: expiredByHostDir, withIntermediateDirectories: true)
+        try fm.setAttributes([.modificationDate: elevenMinutesAgo], ofItemAtPath: expiredByHostDir.path)
+        IOSAppModel.removeStaleShareDirectories(in: inbox, now: now, fileManager: fm)
+        #expect(fm.fileExists(atPath: liveDir.path))
+        #expect(!fm.fileExists(atPath: expiredByHostDir.path))
+    }
+
+    @Test("copyPlainTextFileAttachment returns nil for bplist00 archives from NSItemProvider(item:typeIdentifier:)")
+    @MainActor
+    func copyPlainTextFileAttachmentSkipsBinaryPlistArchive() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("td-bplist-\(UUID().uuidString)", isDirectory: true)
+        let scratch = root.appendingPathComponent("scratch", isDirectory: true)
+        try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        #if canImport(Darwin)
+        let provider = NSItemProvider(
+            item: "hello" as NSString,
+            typeIdentifier: UTType.plainText.identifier
+        )
+        #else
+        let archiveURL = root.appendingPathComponent("archive.txt")
+        let archive = try PropertyListSerialization.data(
+            fromPropertyList: ["text": "hello"],
+            format: .binary,
+            options: 0
+        )
+        try archive.write(to: archiveURL)
+        let provider = NSItemProvider()
+        provider.registerFileRepresentation(
+            forTypeIdentifier: UTType.plainText.identifier,
+            fileOptions: [],
+            visibility: .all
+        ) { completion in
+            completion(archiveURL, false, nil)
+            return nil
+        }
+        #endif
+
+        let outcome = await ShareExtensionManifestStaging.copyPlainTextFileAttachment(
+            from: provider,
+            into: scratch
+        )
+        #expect(outcome == nil)
     }
 
     @Test("Rejected file URL (folder or symlink) stops the provider chain before media, text, or generic data fallbacks")
